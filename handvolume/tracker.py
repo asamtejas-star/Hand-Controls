@@ -1,0 +1,249 @@
+"""Hand landmark detection using the MediaPipe Tasks HandLandmarker."""
+from __future__ import annotations
+
+import os
+import sys
+import urllib.request
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+import cv2
+import mediapipe as mp
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python import vision
+
+MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
+    "hand_landmarker/float16/latest/hand_landmarker.task"
+)
+FACE_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_detector/"
+    "blaze_face_short_range/float16/latest/blaze_face_short_range.tflite"
+)
+if getattr(sys, "frozen", False):  # running as a PyInstaller exe: models are bundled
+    MODEL_DIR = Path(sys._MEIPASS) / "models"
+else:
+    MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
+DEFAULT_MODEL = MODEL_DIR / "hand_landmarker.task"
+FACE_MODEL = MODEL_DIR / "blaze_face_short_range.tflite"
+
+# Bone connections for drawing (pairs of landmark indices)
+HAND_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (17, 18), (18, 19), (19, 20),
+    (0, 17),
+]
+
+
+@dataclass
+class HandObservation:
+    pixels: List[Tuple[int, int]]          # landmark positions in frame pixels (for drawing)
+    points: List[Tuple[float, float]]      # aspect-corrected units (1.0 == frame height) for gestures
+    handedness: str
+    score: float
+
+
+def ensure_model(path: Path = DEFAULT_MODEL, url: str = MODEL_URL) -> Path:
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[tracker] downloading model to {path} ...")
+    tmp = path.with_suffix(".part")
+    urllib.request.urlretrieve(url, tmp)
+    os.replace(tmp, path)
+    return path
+
+
+class HandTracker:
+    def __init__(self, model_path: Optional[Path] = None, min_confidence: float = 0.6,
+                 num_hands: int = 2):
+        model = ensure_model(Path(model_path) if model_path else DEFAULT_MODEL)
+        options = vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(model)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_hands=num_hands,
+            min_hand_detection_confidence=min_confidence,
+            min_hand_presence_confidence=min_confidence,
+            min_tracking_confidence=0.5,
+        )
+        self._landmarker = vision.HandLandmarker.create_from_options(options)
+        self._last_ts = -1
+
+    def process_all(self, frame_bgr, timestamp_ms: int) -> List[HandObservation]:
+        h, w = frame_bgr.shape[:2]
+        ts = max(int(timestamp_ms), self._last_ts + 1)  # must be strictly increasing
+        self._last_ts = ts
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        result = self._landmarker.detect_for_video(image, ts)
+        aspect = w / h
+        hands = []
+        for k, lms in enumerate(result.hand_landmarks or []):
+            pixels = [(int(l.x * w), int(l.y * h)) for l in lms]
+            points = [(l.x * aspect, l.y) for l in lms]
+            handed, score = "unknown", 0.0
+            if result.handedness and k < len(result.handedness) and result.handedness[k]:
+                cat = result.handedness[k][0]
+                # On our mirrored frames MediaPipe's label comes out swapped (verified on
+                # recorded video: a right hand is reported as "Left"), so flip it back.
+                handed = {"Left": "Right", "Right": "Left"}.get(cat.category_name, cat.category_name)
+                score = cat.score
+            hands.append(HandObservation(pixels, points, handed, score))
+        return hands
+
+    def process(self, frame_bgr, timestamp_ms: int) -> Optional[HandObservation]:
+        hands = self.process_all(frame_bgr, timestamp_ms)
+        return hands[0] if hands else None
+
+    def close(self) -> None:
+        self._landmarker.close()
+
+
+def head_zone(box: Tuple[int, int, int, int]) -> List[Tuple[float, float, float, float]]:
+    """The whole head as two boxes (x0, y0, x1, y1 in pixels), grown from the
+    detected face box: wide at the top for hair, temples and ears, narrow lower
+    down so it only covers the cheeks, jaw and just below the chin. A hand held
+    up beside the chin, at the same distance as the face, was being ignored
+    when the zone was one big box."""
+    x, y, w, h = box
+    upper = (x - 0.5 * w, y - 1.0 * h, x + 1.5 * w, y + 0.55 * h)   # hair, temples, ears
+    lower = (x - 0.15 * w, y + 0.55 * h, x + 1.15 * w, y + 1.15 * h)  # cheeks, jaw, chin
+    return [upper, lower]
+
+
+def head_overlap(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> float:
+    """Fraction of the hand's landmarks inside the head zone."""
+    zones = head_zone(box)
+    inside = lambda px, py: any(x0 <= px <= x1 and y0 <= py <= y1 for x0, y0, x1, y1 in zones)
+    return sum(1 for px, py in pixels if inside(px, py)) / len(pixels)
+
+
+def hand_size_px(pixels: List[Tuple[int, int]]) -> float:
+    """Hand length in pixels: the longest of wrist->index/middle/pinky knuckle,
+    so a tilted hand isn't measured too small."""
+    w = pixels[0]
+    d = lambda i: ((pixels[i][0] - w[0]) ** 2 + (pixels[i][1] - w[1]) ** 2) ** 0.5
+    return max(d(9), d(5), d(17) * 1.1)
+
+
+def touching_head(overlap: float, hand_px: float, face_w: float,
+                  overlap_min: float = 0.4, in_front_ratio: float = 0.75) -> bool:
+    """A hand overlapping the head counts as *touching* it only when it looks
+    small next to the face, i.e. it's about as far from the camera as the face.
+    A hand held up in front of the face is closer to the camera and looks
+    bigger (measured on recorded video: 0.78-1.06 face widths), so it still works."""
+    return overlap >= overlap_min and hand_px / max(face_w, 1.0) < in_front_ratio
+
+
+class FaceGuard:
+    """Detects the face so a hand touching the head can be ignored.
+
+    "Touching" = overlapping the head zone (face, hair, temples, chin) AND at
+    about the face's distance from the camera (see touching_head). A hand held
+    in front of the face is closer to the camera, so all gestures still work.
+    The face's normal size is taken from moments when nothing covers it,
+    because a hand over the face makes the detector's box swell to include it.
+    The last face box is remembered while a hand covers the face.
+    """
+
+    def __init__(self, overlap_min: float = 0.4, remember_s: float = 1.5,
+                 min_confidence: float = 0.5, in_front_ratio: float = 0.75):
+        model = ensure_model(FACE_MODEL, FACE_MODEL_URL)
+        options = vision.FaceDetectorOptions(
+            base_options=BaseOptions(model_asset_path=str(model)),
+            running_mode=vision.RunningMode.VIDEO,
+            min_detection_confidence=min_confidence,
+        )
+        self._detector = vision.FaceDetector.create_from_options(options)
+        self.overlap_min = overlap_min
+        self.remember_s = remember_s
+        self.box: Optional[Tuple[int, int, int, int]] = None  # x, y, w, h in pixels
+        self._box_t = -1e9
+        self._now = 0.0
+        self._last_ts = -1
+        self.last_overlap: float = 0.0
+        self.last_ratio: Optional[float] = None
+        self.in_front_ratio = in_front_ratio
+        self._widths = deque(maxlen=90)  # recent face widths (~3 s)
+
+    @property
+    def face_width(self) -> Optional[float]:
+        """Normal face width: a low percentile of recent widths, since a hand
+        over the face only ever makes the detected box bigger."""
+        if not self._widths:
+            return None
+        s = sorted(self._widths)
+        return s[len(s) // 4]
+
+    def update(self, frame_bgr, timestamp_ms: int, now_s: float) -> None:
+        ts = max(int(timestamp_ms), self._last_ts + 1)
+        self._last_ts = ts
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        result = self._detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+        self._now = now_s
+        if result.detections:
+            best = max(result.detections, key=lambda d: d.bounding_box.width * d.bounding_box.height)
+            b = best.bounding_box
+            self._widths.append(b.width)
+            fw = self.face_width
+            # a box swollen by a hand over the face would misplace the head zone: keep the last good one
+            if self.box is None or b.width <= 1.15 * fw:
+                self.box = (b.origin_x, b.origin_y, b.width, b.height)
+            self._box_t = now_s
+        elif now_s - self._box_t > self.remember_s:
+            # Only forget the face once nothing is covering it: a hand on the face
+            # hides it from the detector, so it keeps the box alive (see hand_on_face).
+            self.box = None
+
+    def hand_on_face(self, hand: "HandObservation") -> bool:
+        self.last_overlap, self.last_ratio = 0.0, None
+        if self.box is None:
+            return False
+        self.last_overlap = head_overlap(self.box, hand.pixels)
+        if self.last_overlap >= self.overlap_min:
+            self._box_t = self._now  # face is hidden behind the hand, not gone
+        fw = self.face_width or self.box[2]
+        hp = hand_size_px(hand.pixels)
+        self.last_ratio = hp / fw
+        return touching_head(self.last_overlap, hp, fw, self.overlap_min, self.in_front_ratio)
+
+    def close(self) -> None:
+        self._detector.close()
+
+
+def choose_hand(hands: List[HandObservation], on_face: List[bool],
+                last_pos: Optional[Tuple[float, float]]):
+    """Pick which hand drives the gestures.
+
+    Prefers hands that are NOT on the face. Among those, stays with the hand
+    nearest to the one used last frame. If every hand is on the face, uses one
+    anyway (still gestures are then ignored, flicks still work).
+
+    Returns (hand, hand_on_face, switched) or (None, False, False). `switched`
+    is True when the chosen hand isn't the one that was being followed, so the
+    caller can reset gesture progress.
+    """
+    if not hands:
+        return None, False, False
+    centre = lambda h: h.points[9]  # middle-finger knuckle
+
+    def nearest(pool):
+        if last_pos is None:
+            return pool[0]
+        return min(pool, key=lambda h: (centre(h)[0] - last_pos[0]) ** 2 + (centre(h)[1] - last_pos[1]) ** 2)
+
+    off_face = [h for h, f in zip(hands, on_face) if not f]
+    chosen = nearest(off_face or hands)
+    switched = False
+    if last_pos is not None:
+        c = centre(chosen)
+        jump = ((c[0] - last_pos[0]) ** 2 + (c[1] - last_pos[1]) ** 2) ** 0.5
+        # a different hand, or the followed hand vanished and this one is far away
+        # (0.5 is above what a fast flick covers across a blurred, dropped frame)
+        switched = nearest(hands) is not chosen or jump > 0.5
+    return chosen, on_face[hands.index(chosen)], switched

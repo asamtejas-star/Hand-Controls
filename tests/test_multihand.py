@@ -1,0 +1,119 @@
+"""Two hands at once: different gestures both count, the same gesture only once
+(whichever hand started it first)."""
+import json
+from pathlib import Path
+
+from handvolume.gestures import EventType, GestureRecognizer
+from handvolume.multihand import MultiHand
+from handvolume.tracker import HandObservation
+
+from test_gestures import FPS, make_hand, make_two_together, open_hand_at, shift
+
+DATA = Path(__file__).parent / "data"
+PLAY, MUTE = EventType.PLAY_PAUSE, EventType.MUTE_TOGGLE
+NEXT, PREV = EventType.NEXT_TRACK, EventType.PREV_TRACK
+
+
+def obs(points, handed="unknown"):
+    return HandObservation([(int(x * 540), int(y * 540)) for x, y in points], points, handed, 1.0)
+
+
+def run_two(frames_a, frames_b, start_b=0):
+    """Hand A on the left of the picture, hand B on the right (B appears at frame start_b)."""
+    m = MultiHand()
+    events = []
+    for i in range(max(len(frames_a), start_b + len(frames_b))):
+        hands = []
+        if i < len(frames_a):
+            hands.append(obs(shift(frames_a[i], -0.5, 0)))
+        if start_b <= i < start_b + len(frames_b):
+            hands.append(obs(shift(frames_b[i - start_b], 0.5, 0)))
+        events += m.update(hands, [False] * len(hands), i / FPS)
+    return events
+
+
+def test_both_hands_two_fingers_plays_or_pauses_once():
+    two = [make_two_together()] * (2 * FPS)
+    assert run_two(two, two) == [PLAY]
+    assert run_two(two, two, start_b=5) == [PLAY]  # the later hand is the one ignored
+
+
+def test_different_gestures_from_each_hand_both_count():
+    fist = [make_hand(set())] * (2 * FPS)
+    two = [make_two_together()] * (2 * FPS)
+    assert sorted(run_two(fist, two), key=lambda e: e.value) == sorted([MUTE, PLAY], key=lambda e: e.value)
+
+
+def test_flick_with_one_hand_while_the_other_just_rests():
+    rest = [open_hand_at(0)] * 30
+    flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
+    assert run_two(rest, flick) == [NEXT]
+
+
+def test_both_hands_flicking_together_skips_once():
+    flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
+    assert run_two(flick, flick) == [NEXT]
+
+
+def test_fist_with_one_hand_while_flicking_with_the_other():
+    fist = [make_hand(set())] * (2 * FPS)
+    flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
+    got = run_two(fist, flick)
+    assert NEXT in got and MUTE in got and len(got) == 2
+
+
+def test_no_mute_while_the_other_hand_adjusts_volume():
+    from test_gestures import make_pinch
+    base = make_pinch()
+    # pinch moving up for 2 s; a fist is made and held while it's moving
+    pinch = [base] * 5 + [shift(base, 0, -0.3 * k / 60) for k in range(61)]
+    fist = [make_hand(set())] * 50
+    got = run_two(pinch, fist, start_b=10)
+    assert MUTE not in got and EventType.VOLUME_UP in got
+
+
+def test_mute_works_while_holding_a_pinch_still():
+    # only an actual volume change blocks muting (user, 2026-11-28)
+    pinch = [make_pinch_still()] * (2 * FPS)
+    fist = [make_hand(set())] * (2 * FPS)
+    assert run_two(pinch, fist) == [MUTE]
+
+
+def test_mute_works_right_after_the_volume_stops_changing():
+    from test_gestures import make_pinch
+    base = make_pinch()
+    pinch = [base] * 5 + [shift(base, 0, -0.1 * k / 10) for k in range(11)] + [shift(base, 0, -0.1)] * 60
+    fist = [make_hand(set())] * 20   # fist made after the pinch stopped moving
+    got = run_two(pinch, fist, start_b=20)
+    assert EventType.VOLUME_UP in got and got[-1] == MUTE
+
+
+def make_pinch_still():
+    from test_gestures import make_pinch
+    return make_pinch()
+
+
+def test_mute_still_works_once_the_volume_hand_is_gone():
+    fist = [make_hand(set())] * (2 * FPS)
+    assert run_two([], fist) == [MUTE]
+
+
+def _replay(name, use_multi):
+    old = name.startswith("usher") or name in ("circling_clip", "claw_clip")
+    swap = {"Left": "Right", "Right": "Left"}
+    m, rec, out = MultiHand(), GestureRecognizer(), []
+    for r in json.loads((DATA / f"{name}.json").read_text()):
+        lm = [tuple(p) for p in r["lm"]] if r.get("lm") else None
+        hand = (swap.get(r.get("hand")) if old else r.get("hand")) if lm else None
+        if use_multi:
+            hands = [HandObservation([tuple(p) for p in r["px"]] if r.get("px") else [(0, 0)] * 21, lm,
+                                     hand or "unknown", 1.0)] if lm else []
+            out += m.update(hands, [r.get("on_face", False)] * len(hands), r["t"])
+        else:
+            out += rec.update(lm, r["t"], hand, r.get("on_face", False))
+    return out
+
+
+def test_one_hand_clips_behave_exactly_as_before():
+    for f in sorted(DATA.glob("*.json")):
+        assert _replay(f.stem, True) == _replay(f.stem, False), f.stem

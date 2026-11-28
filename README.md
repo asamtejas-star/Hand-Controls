@@ -1,0 +1,87 @@
+# Hand Controls
+
+Control your PC's volume with hand gestures in front of the webcam, the way BMW gesture control works.
+
+## Gestures
+
+| Gesture | Action |
+|---|---|
+| **Pinch** your thumb and index fingertips together (really touching), then **move your hand up / down** | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
+| Open palm, **usher it to the right / left** (a quick sideways flick, like waving someone past), **or flick it round at the wrist** (clockwise / counter-clockwise, about 45° or more in a split second) | Next / previous track |
+| **Fist with its front (curled fingers) toward the camera**, hold for about 0.2 s | Mute / unmute. A fist turned sideways, like resting your chin on it, or showing its back, is ignored |
+| **Two fingers up** (together or in a V), hold for about 0.2 s | Play / pause |
+
+Turning the volume up also unmutes.
+
+Mute and play/pause need the hand held still for the moment, so itching or fidgeting doesn't trigger them.
+
+Holding your hand up *in front of* your face is fine: everything works. The app tells the difference by size. A hand held out toward the camera looks bigger next to your face than one actually touching it. The top bar shows this as "hand/face": below 0.75 counts as touching.
+
+When your hand is touching your head (face, chin, cheek, temples, hair), the fist, two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts or ends away from your face, so scratching or rubbing your face won't skip songs, but an usher that starts in front of your face still works.
+
+A hand that's holding something (a phone, a cup) is ignored and drawn greyed out, and so is a hand that's partly cut off by the edge of the picture. The app tells a grip from a fist by the 3D hand shape: in a fist the fingertips fold right back and the thumb wraps over the fingers; round an object they're held open.
+
+Every action pops up at the bottom of the screen, like Windows' own volume flyout, even while the window is hidden in the tray.
+
+To help tune the tracking, press **r** in the window to start recording the hand tracking (no video, just hand positions) and **r** again to stop. Clips are saved in `Documents\Hand Volume clips`.
+
+Your pointing finger doesn't have to be dead straight. A slight bend is fine, as long as it clearly sticks out further than your other fingers.
+
+**Both hands:** each hand is followed on its own, so the two can do different things at once (pinch the volume with one while flicking tracks with the other, or mute with one and play/pause with the other). If both hands do the *same* thing (both making the two-finger sign, both flicking), it only counts once: the hand that started first wins.
+
+## Run
+
+Open **Hand Controls** from the Start menu or the Desktop shortcut. It's installed for your user as `%LOCALAPPDATA%\Programs\Hand Controls\Hand Controls.exe`.
+
+Closing the window with **X** hides it to the system tray: gestures keep working with the window closed. Click the tray icon (in the ^ overflow by the clock) to show the window again, or right-click it to pause gestures or **Quit**. Opening the app again while it's in the tray just brings the window back. **q** in the window quits fully.
+
+**Which device the volume controls:** right-click the tray icon → **Volume device**, and pick an output (speakers, headphones, …) or **Windows default**. The choice is remembered (in `%APPDATA%\Hand Volume\settings.json`); if that device is unplugged, the Windows default is used until it's back. Play/pause and track skips go to whatever is playing, as before.
+
+To rebuild and reinstall after changing the code, run this from this folder (it also recreates the shortcuts):
+
+```
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Or run straight from source:
+
+```
+run.bat
+```
+
+Options (pass them after `run.bat` or `python -m handvolume`):
+
+- `--step 5`: volume change per step, in %
+- `--deg-per-step 45`: degrees of circling per step (a higher number means less sensitive)
+- `--camera 1`: use a different webcam
+- `--no-preview`: run with no window; prints each event
+- `--dry-run`: don't touch the real system volume
+
+In the window: **space** pauses gestures, **q** quits, **X** hides to the tray.
+
+## Setup (already done here)
+
+```
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+The hand model (`models/hand_landmarker.task`) downloads automatically on the first run.
+
+## Layout
+
+- `handvolume/gestures.py`: gesture recognition. Pure logic with no camera or OS calls; this is the part to port when it becomes an app.
+- `handvolume/tracker.py`: MediaPipe hand landmark detection
+- `handvolume/volume.py`: Windows volume (pycaw) and media keys, plus a dummy backend
+- `handvolume/ui.py`: the preview window's overlay (status, volume panel, hints)
+- `install.ps1`, `assets/`: app build, install and icon
+- `handvolume/app.py`: main loop and command-line options
+- `tests/`: gesture tests built from synthetic hand movements, plus replays of hand tracking recorded from your own clips in `tests/data/` (`.venv\Scripts\python -m pytest tests`)
+
+## Other volume gestures (switched off)
+
+Three earlier volume gestures are still in the code, switched off in `GestureConfig`, so the pinch is the only volume control:
+
+- `circle_volume`: point and circle clockwise or counter-clockwise. It includes the blur handling tuned on your recorded clip.
+- `claw_dial`: twist a wide claw hand like a knob.
+- `finger_tilt`: tilt a straight finger right or left and hold.

@@ -1,0 +1,14 @@
+# local Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# build output (install.ps1 builds outside the project, but just in case)
+build/
+dist/
+*.spec
+
+# local copies kept for safety, not part of the project
+snapshots/
+backup-newer-version/

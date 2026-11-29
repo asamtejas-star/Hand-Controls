@@ -6,10 +6,10 @@ Control your PC's volume with hand gestures in front of the webcam, the way BMW 
 
 | Gesture | Action |
 |---|---|
-| **Pinch** your thumb and index fingertips together (really touching), then **move your hand up / down** | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
+| **Pinch** your thumb and index fingertips together (really touching: press them together), then **move your hand up / down**. The other fingers can be curled or straight up like an OK sign | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
 | Open palm, **usher it to the right / left** (a quick sideways flick, like waving someone past), **or flick it round at the wrist** (clockwise / counter-clockwise, about 45° or more in a split second) | Next / previous track |
 | **Fist with its front (curled fingers) toward the camera**, hold for about 0.2 s | Mute / unmute. A fist turned sideways, like resting your chin on it, or showing its back, is ignored |
-| **Two fingers up** (together or in a V), hold for about 0.2 s | Play / pause |
+| **Two fingers up, held together**, hold for about 0.2 s (a V does nothing) | Play / pause |
 
 Turning the volume up also unmutes.
 
@@ -22,8 +22,6 @@ When your hand is touching your head (face, chin, cheek, temples, hair), the fis
 A hand that's holding something (a phone, a cup) is ignored and drawn greyed out, and so is a hand that's partly cut off by the edge of the picture. The app tells a grip from a fist by the 3D hand shape: in a fist the fingertips fold right back and the thumb wraps over the fingers; round an object they're held open.
 
 Every action pops up at the bottom of the screen, like Windows' own volume flyout, even while the window is hidden in the tray.
-
-To help tune the tracking, press **r** in the window to start recording the hand tracking (no video, just hand positions) and **r** again to stop. Clips are saved in `Documents\Hand Volume clips`.
 
 Your pointing finger doesn't have to be dead straight. A slight bend is fine, as long as it clearly sticks out further than your other fingers.
 

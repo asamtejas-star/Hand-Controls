@@ -132,3 +132,20 @@ def test_side_on_pinch_changes_the_volume():
         got += m.update(hands, [h["on_face"] for h in r["hands"]], r["t"])
     assert got.count(EventType.VOLUME_UP) >= 10 and got.count(EventType.VOLUME_DOWN) >= 10
     assert set(got) <= {EventType.VOLUME_UP, EventType.VOLUME_DOWN}
+
+
+def test_ok_sign_pinch_changes_the_volume_smoothly():
+    # 2026-11-29 clip: thumb pressed on the index tip, other three fingers straight
+    # up, held then moved up and down. The tracker put the tips right on the edge of
+    # the touch limit, so the pinch kept dropping out.
+    rows = json.loads((DATA / "ok_sign_clip.json").read_text())
+    m, got, pinch_frames = MultiHand(), [], 0
+    for r in rows:
+        hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
+                 for h in r["hands"]]
+        got += m.update(hands, [h["on_face"] for h in r["hands"]], r["t"])
+        p = m.primary()
+        pinch_frames += bool(hands) and p is not None and p.rec.state.pose.name == "PINCH"
+    assert got.count(EventType.VOLUME_UP) >= 9 and got.count(EventType.VOLUME_DOWN) >= 8
+    assert set(got) <= {EventType.VOLUME_UP, EventType.VOLUME_DOWN}
+    assert pinch_frames >= 70

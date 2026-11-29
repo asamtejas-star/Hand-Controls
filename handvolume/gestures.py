@@ -70,6 +70,7 @@ class GestureConfig:
     pinch_step_scale: float = 0.10      # pinch slider: hand travel (x hand size) per volume step
     pinch_touch: float = 0.16           # thumb-index tip distance (x hand size) to count as touching
     pinch_release: float = 0.24         # ...and to count as let go once pinching
+    ok_pinch_touch: float = 0.20        # same, made as an OK sign (other three fingers straight up)
     pinch_max_speed: float = 3.0        # pinch moving faster than this (hand sizes/s) = hand dropping, not a drag
     pinch_speed_window_s: float = 0.1   # ...measured over about this long
     side_pinch_touch: float = 0.40     # pinch seen side-on (looks like pointing): thumb-index gap to start
@@ -190,6 +191,20 @@ def _pinch(lm: Sequence[Point], touch: float = 0.16) -> bool:
     return not _tightly_curled(lm, INDEX_TIP, INDEX_MCP, 1.0)
 
 
+def _ok_pinch(lm: Sequence[Point], touch: float = 0.20, min_reach: float = 1.6) -> bool:
+    """Pinch made as an OK sign: thumb on the index tip, the other three fingers
+    straight up. The tracker sees those tips a bit apart (0.11-0.19 x hand size in
+    the user's 2026-11-29 clip, pressed firmly), so allow a little more gap, but only
+    with the middle finger reaching fully out: round a phone the fingers stay bent
+    (middle tip 1.0-1.3 hand sizes from the wrist; the OK sign 1.7-1.8)."""
+    s = hand_scale(lm)
+    if _dist(lm[THUMB_TIP], lm[INDEX_TIP]) > touch * s:
+        return False
+    if _dist(lm[WRIST], lm[MIDDLE_TIP]) < min_reach * s:
+        return False
+    return all(_extended(lm, t, p, 1.12) for t, p in ((MIDDLE_TIP, MIDDLE_PIP), (RING_TIP, RING_PIP), (PINKY_TIP, PINKY_PIP)))
+
+
 def fingers_together(lm: Sequence[Point], max_gap: float = 1.4) -> bool:
     """Index and middle fingertips held together rather than spread in a V: the gap
     between the tips, relative to the gap between their knuckles. The user's real
@@ -199,12 +214,13 @@ def fingers_together(lm: Sequence[Point], max_gap: float = 1.4) -> bool:
 
 def classify_pose(lm: Sequence[Point], ratio: float = 1.12, curl_ratio: float = 1.0,
                   point_ratio: float = 0.98, point_dominance: float = 1.15,
-                  pinch_touch: float = 0.16, point_pinch: float = 0.40) -> Pose:
+                  pinch_touch: float = 0.16, point_pinch: float = 0.40,
+                  ok_touch: float = 0.20) -> Pose:
     """point_pinch: a hand that looks like it's pointing but has the thumb this close
     (x hand size) to the index fingertip is a pinch seen side-on. With the hand turned
     sideways the tracker spreads the touching tips apart (0.24-0.42 in the user's
     2026-11-29 clips), while real pointing kept the thumb 0.44+ away."""
-    if _pinch(lm, pinch_touch):
+    if _pinch(lm, pinch_touch) or _ok_pinch(lm, ok_touch):
         return Pose.PINCH
     side_pinch = lambda: _dist(lm[THUMB_TIP], lm[INDEX_TIP]) < point_pinch * hand_scale(lm)
     idx = _extended(lm, INDEX_TIP, INDEX_PIP, ratio)
@@ -429,7 +445,8 @@ class GestureRecognizer:
         touch = cfg.pinch_release if pinching else cfg.pinch_touch
         side = cfg.side_pinch_release if pinching else cfg.side_pinch_touch
         raw_pose = classify_pose(lm, cfg.extend_ratio, cfg.fist_curl_ratio,
-                                 cfg.point_bend_ratio, cfg.point_dominance, touch, side)
+                                 cfg.point_bend_ratio, cfg.point_dominance, touch, side,
+                                 cfg.pinch_release if pinching else cfg.ok_pinch_touch)
         if raw_pose == Pose.POINT:
             self._last_point_raw_t = t
         # Mid-flick the hand blurs and is misread for a frame or two (as a pinch, a

@@ -82,6 +82,7 @@ class Recorder:
             "events": [e.value for e in events],
             "hands": [{"lm": [[round(v, 5) for v in p] for p in x.points],
                        "px": [list(p) for p in x.pixels],
+                       "world": [[round(v, 5) for v in p] for p in x.world] if x.world else None,
                        "hand": x.handedness,
                        "on_face": bool(f),
                        "slot": slot_of.get(id(x))}

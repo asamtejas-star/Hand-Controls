@@ -46,6 +46,10 @@ class HandObservation:
     points: List[Tuple[float, float]]      # aspect-corrected units (1.0 == frame height) for gestures
     handedness: str
     score: float
+    # 3D joint positions in metres, centred on the hand (MediaPipe "world" landmarks).
+    # Recorded for telling hand shapes apart that look alike flat on camera
+    # (an OK-sign pinch vs holding a phone); not used by gestures yet.
+    world: Optional[List[Tuple[float, float, float]]] = None
 
 
 def ensure_model(path: Path = DEFAULT_MODEL, url: str = MODEL_URL) -> Path:
@@ -93,7 +97,10 @@ class HandTracker:
                 # recorded video: a right hand is reported as "Left"), so flip it back.
                 handed = {"Left": "Right", "Right": "Left"}.get(cat.category_name, cat.category_name)
                 score = cat.score
-            hands.append(HandObservation(pixels, points, handed, score))
+            world = None
+            if result.hand_world_landmarks and k < len(result.hand_world_landmarks):
+                world = [(l.x, l.y, l.z) for l in result.hand_world_landmarks[k]]
+            hands.append(HandObservation(pixels, points, handed, score, world))
         return hands
 
     def process(self, frame_bgr, timestamp_ms: int) -> Optional[HandObservation]:

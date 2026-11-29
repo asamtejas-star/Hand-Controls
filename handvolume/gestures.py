@@ -70,7 +70,9 @@ class GestureConfig:
     pinch_step_scale: float = 0.10      # pinch slider: hand travel (x hand size) per volume step
     pinch_touch: float = 0.16           # thumb-index tip distance (x hand size) to count as touching
     pinch_release: float = 0.24         # ...and to count as let go once pinching
-    side_pinch_touch: float = 0.40      # pinch seen side-on (looks like pointing): thumb-index gap to start
+    pinch_max_speed: float = 3.0        # pinch moving faster than this (hand sizes/s) = hand dropping, not a drag
+    pinch_speed_window_s: float = 0.1   # ...measured over about this long
+    side_pinch_touch: float = 0.40     # pinch seen side-on (looks like pointing): thumb-index gap to start
     side_pinch_release: float = 0.44    # ...and to let go (real pointing measured 0.44+)
     # dial: open "claw" hand twisted like a knob (tuned on recorded video)
     circle_volume: bool = False         # pointing finger drawing circles (switched off: pinch only)
@@ -374,6 +376,7 @@ class GestureRecognizer:
         self._last_point_raw_t = -1e9
         self._hold_anchor: Optional[Tuple[Point, Point]] = None
         self._pinch_anchor: Optional[float] = None
+        self._pinch_speed_hist: Deque[Tuple[float, float]] = deque()  # (t, pinch height) for its speed
         self._dial_on = False
         self._dial_up = 0      # steps already given for the current clockwise twist
         self._dial_down = 0    # ...and counter-clockwise
@@ -468,6 +471,7 @@ class GestureRecognizer:
 
         if pose != Pose.PINCH:
             self._pinch_anchor = None
+            self._pinch_speed_hist.clear()
 
         if ignore_still and pose in (Pose.FIST, Pose.PEACE, Pose.POINT, Pose.PINCH):
             # hand resting on / touching the face: ignore still gestures (flicks still work)
@@ -480,8 +484,21 @@ class GestureRecognizer:
             # Slider: while pinched, moving the hand up/down changes the volume
             # one step per pinch_step_scale hand sizes. The anchor moves with each
             # step, so jitter must cover a whole step to cause one.
-            if raw_pose == Pose.PINCH:
-                y = (lm[THUMB_TIP][1] + lm[INDEX_TIP][1] + lm[MIDDLE_TIP][1]) / 3.0
+            # how fast the pinch is moving, tracked on every frame of it (a blurred frame
+            # mid-drop isn't read as a pinch, and must not reset the measurement)
+            y = (lm[THUMB_TIP][1] + lm[INDEX_TIP][1] + lm[MIDDLE_TIP][1]) / 3.0
+            ph = self._pinch_speed_hist
+            ph.append((t, y))
+            while len(ph) > 2 and t - ph[1][0] >= cfg.pinch_speed_window_s:
+                ph.popleft()  # keep the newest sample at least a window old
+            speed = abs(y - ph[0][1]) / max(scale, 1e-6) / max(t - ph[0][0], 1e-3) if len(ph) > 1 else 0.0
+            dropping = speed > cfg.pinch_max_speed
+            if dropping:
+                # the hand is dropping (or being lifted) out of the pinch, not dragging the
+                # slider: deliberate drags were <= ~2 hand sizes/s, dropping it 3.4-18 (2026-11-29 clip)
+                self._pinch_anchor = y
+                self._pending_steps = 0
+            if raw_pose == Pose.PINCH and not dropping:
                 step = cfg.pinch_step_scale * scale
                 if self._pinch_anchor is None:
                     self._pinch_anchor = y

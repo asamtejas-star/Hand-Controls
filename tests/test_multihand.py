@@ -116,4 +116,19 @@ def _replay(name, use_multi):
 
 def test_one_hand_clips_behave_exactly_as_before():
     for f in sorted(DATA.glob("*.json")):
+        if "hands" in json.loads(f.read_text())[0]:
+            continue  # two-hand recordings have no one-hand version to compare with
         assert _replay(f.stem, True) == _replay(f.stem, False), f.stem
+
+
+def test_side_on_pinch_changes_the_volume():
+    # 2026-11-29 clip: pinch held with the hand turned sideways, moved up and down.
+    # It was read as pointing the whole time and the volume never changed.
+    rows = json.loads((DATA / "side_pinch_clip.json").read_text())
+    m, got = MultiHand(), []
+    for r in rows:
+        hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
+                 for h in r["hands"]]
+        got += m.update(hands, [h["on_face"] for h in r["hands"]], r["t"])
+    assert got.count(EventType.VOLUME_UP) >= 10 and got.count(EventType.VOLUME_DOWN) >= 10
+    assert set(got) <= {EventType.VOLUME_UP, EventType.VOLUME_DOWN}

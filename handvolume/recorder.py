@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import os
+import queue
+import threading
 import time
 from typing import List, Optional
 
@@ -47,15 +49,32 @@ class Recorder:
         self._video = cv2.VideoWriter(self._base + ".mp4", cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (w, h))
         if not self._video.isOpened():
             self._video = None  # no video codec: still keep the landmark data
+        else:
+            # encode on a background thread: doing it in the main loop dropped the
+            # app from ~30 to ~18 fps while recording, which made the clips untypical
+            self._queue = queue.Queue(maxsize=90)
+            self._writer = threading.Thread(target=self._write_frames, args=(self._video, self._queue), daemon=True)
+            self._writer.start()
         self.rows = []
         self.started = now
+
+    @staticmethod
+    def _write_frames(video, q) -> None:
+        while True:
+            frame = q.get()
+            if frame is None:
+                return
+            video.write(frame)
 
     def add(self, now: float, frame, fps: float, face_box, hands, on_face, slot_of, events) -> None:
         """frame: the clean camera picture (before the overlay is drawn on it)."""
         if not self.active:
             return
         if self._video is not None:
-            self._video.write(frame)
+            try:
+                self._queue.put_nowait(frame.copy())
+            except queue.Full:
+                pass  # encoder fell behind: skip a video frame rather than slow the app down
         self.rows.append({
             "t": round(now - self.started, 4),
             "fps": round(fps, 1),
@@ -72,6 +91,8 @@ class Recorder:
     def stop(self) -> str:
         """Save and return the path (without extension)."""
         if self._video is not None:
+            self._queue.put(None)      # let the encoder finish what's queued
+            self._writer.join(timeout=10)
             self._video.release()
             self._video = None
         with open(self._base + ".json", "w") as f:

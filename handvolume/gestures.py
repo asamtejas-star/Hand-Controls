@@ -70,6 +70,8 @@ class GestureConfig:
     pinch_step_scale: float = 0.10      # pinch slider: hand travel (x hand size) per volume step
     pinch_touch: float = 0.16           # thumb-index tip distance (x hand size) to count as touching
     pinch_release: float = 0.24         # ...and to count as let go once pinching
+    side_pinch_touch: float = 0.40      # pinch seen side-on (looks like pointing): thumb-index gap to start
+    side_pinch_release: float = 0.44    # ...and to let go (real pointing measured 0.44+)
     # dial: open "claw" hand twisted like a knob (tuned on recorded video)
     circle_volume: bool = False         # pointing finger drawing circles (switched off: pinch only)
     claw_dial: bool = False             # wide-claw dial (switched off)
@@ -195,9 +197,14 @@ def fingers_together(lm: Sequence[Point], max_gap: float = 1.4) -> bool:
 
 def classify_pose(lm: Sequence[Point], ratio: float = 1.12, curl_ratio: float = 1.0,
                   point_ratio: float = 0.98, point_dominance: float = 1.15,
-                  pinch_touch: float = 0.16) -> Pose:
+                  pinch_touch: float = 0.16, point_pinch: float = 0.40) -> Pose:
+    """point_pinch: a hand that looks like it's pointing but has the thumb this close
+    (x hand size) to the index fingertip is a pinch seen side-on. With the hand turned
+    sideways the tracker spreads the touching tips apart (0.24-0.42 in the user's
+    2026-11-29 clips), while real pointing kept the thumb 0.44+ away."""
     if _pinch(lm, pinch_touch):
         return Pose.PINCH
+    side_pinch = lambda: _dist(lm[THUMB_TIP], lm[INDEX_TIP]) < point_pinch * hand_scale(lm)
     idx = _extended(lm, INDEX_TIP, INDEX_PIP, ratio)
     mid = _extended(lm, MIDDLE_TIP, MIDDLE_PIP, ratio)
     ring = _extended(lm, RING_TIP, RING_PIP, ratio)
@@ -213,12 +220,13 @@ def classify_pose(lm: Sequence[Point], ratio: float = 1.12, curl_ratio: float = 
         if tight:
             return Pose.FIST
         if _bent_point(lm, point_ratio, point_dominance):
-            return Pose.POINT  # pointing with a slightly bent index finger
+            # pointing with a slightly bent index finger (or a side-on pinch)
+            return Pose.PINCH if side_pinch() else Pose.POINT
         return Pose.OTHER  # relaxed hand isn't a fist
     if n == 4:
         return Pose.PALM
     if idx and not mid and not ring and not pinky:
-        return Pose.POINT
+        return Pose.PINCH if side_pinch() else Pose.POINT
     return Pose.OTHER
 
 
@@ -414,9 +422,11 @@ class GestureRecognizer:
         prev_pose = self._pose
         # pinch needs the fingertips really touching to start, and lets go only
         # once they clearly separate (so a wobbly pinch doesn't flicker)
-        touch = cfg.pinch_release if self._pose == Pose.PINCH else cfg.pinch_touch
+        pinching = self._pose == Pose.PINCH
+        touch = cfg.pinch_release if pinching else cfg.pinch_touch
+        side = cfg.side_pinch_release if pinching else cfg.side_pinch_touch
         raw_pose = classify_pose(lm, cfg.extend_ratio, cfg.fist_curl_ratio,
-                                 cfg.point_bend_ratio, cfg.point_dominance, touch)
+                                 cfg.point_bend_ratio, cfg.point_dominance, touch, side)
         if raw_pose == Pose.POINT:
             self._last_point_raw_t = t
         # Mid-flick the hand blurs and is misread for a frame or two (as a pinch, a

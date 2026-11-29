@@ -57,7 +57,9 @@ Options (pass them after `run.bat` or `python -m handvolume`):
 - `--no-preview`: run with no window; prints each event
 - `--dry-run`: don't touch the real system volume
 
-In the window: **space** pauses gestures, **q** quits, **X** hides to the tray.
+In the window: **space** pauses gestures, **R** starts / stops recording a clip, **q** quits, **X** hides to the tray.
+
+**Recording clips (for tuning the tracking):** press **R** in the window (or right-click the tray icon → **Record a clip**), do the movements, then press **R** again. A red **REC** timer shows while it records; it stops by itself after 2 minutes. Each clip saves two files in `Documents\Hand Controls clips`: an `.mp4` of the camera picture and a `.json` of what was tracked each frame (hand landmarks, which gestures fired), which the tests can replay. They stay on your PC.
 
 ## Setup (already done here)
 

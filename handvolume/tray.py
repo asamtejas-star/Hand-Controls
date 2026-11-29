@@ -20,7 +20,8 @@ _MUTEX = "Local\\HandVolume.Running"
 
 
 class Tray:
-    def __init__(self, is_enabled, get_devices=lambda: [], get_device=lambda: None) -> None:
+    def __init__(self, is_enabled, get_devices=lambda: [], get_device=lambda: None,
+                 is_recording=lambda: False) -> None:
         """get_devices() -> [(id, name)] of playback devices (kept up to date by the main
         loop); get_device() -> the chosen id, or None for the Windows default."""
         import pystray
@@ -31,12 +32,15 @@ class Tray:
         self.toggle_requested = threading.Event()
         self.quit_requested = threading.Event()
         self.device_requested = threading.Event()
+        self.record_requested = threading.Event()
         self.requested_device = None  # id to switch to (None = Windows default)
         menu = pystray.Menu(
             pystray.MenuItem("Show window", lambda: self.show_requested.set(), default=True),
             pystray.MenuItem("Pause gestures", lambda: self.toggle_requested.set(),
                              checked=lambda item: not self._is_enabled()),
             pystray.MenuItem("Volume device", pystray.Menu(self._device_items)),
+            pystray.MenuItem(lambda item: "Stop recording" if is_recording() else "Record a clip",
+                             lambda: self.record_requested.set()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", lambda: self.quit_requested.set()),
         )

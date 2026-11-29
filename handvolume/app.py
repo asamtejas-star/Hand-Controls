@@ -12,6 +12,7 @@ from .gestures import EventType, GestureConfig, GestureState
 from .multihand import MultiHand
 from .tracker import FaceGuard, HandTracker
 from .osd import G_NEXT, G_PLAY_PAUSE, G_PREV, OSD
+from .recorder import MAX_SECONDS, Recorder, clips_folder
 from .tray import SingleInstance, Tray
 from .ui import Overlay
 from .volume import create_backend
@@ -107,7 +108,10 @@ def main(argv=None) -> int:
     window_ready = False
     visible = not args.no_preview  # window shown (False = hidden in the tray)
     told_about_tray = False
-    tray = None if args.no_preview else Tray(lambda: enabled, lambda: devices, lambda: volume.device_id)
+    recorder = Recorder()
+    record_toggle = False
+    tray = None if args.no_preview else Tray(lambda: enabled, lambda: devices, lambda: volume.device_id,
+                                             is_recording=lambda: recorder.active)
     t0 = time.monotonic()
     fps, last = 0.0, t0
     try:
@@ -127,10 +131,33 @@ def main(argv=None) -> int:
             face.update(frame, ts_ms, now)
             hands = tracker.process_all(frame, ts_ms)
             # each hand has its own recognizer; the same gesture from both hands only counts once
-            events = multi.update(hands, [face.hand_on_face(x) for x in hands], now)
+            hand_on_face = [face.hand_on_face(x) for x in hands]
+            events = multi.update(hands, hand_on_face, now)
             main_slot = multi.primary()
             hand = main_slot.hand if main_slot else None
             state = main_slot.state if main_slot else GestureState()
+
+            # clip recording (R key / tray): the clean camera picture plus what was tracked
+            if record_toggle or (tray is not None and tray.record_requested.is_set()):
+                record_toggle = False
+                if tray is not None:
+                    tray.record_requested.clear()
+                if recorder.active:
+                    path = recorder.stop()
+                    overlay.toast("Clip saved", 2.0)
+                    print(f"saved {path}.json / .mp4")
+                    if tray is not None:
+                        tray.notify(f"Clip saved to {clips_folder()}")
+                else:
+                    recorder.start(now, (w, h))
+                    overlay.toast("Recording  ·  press R to stop", 1.5)
+                if tray is not None:
+                    tray.refresh()
+            if recorder.active:
+                recorder.add(now, frame, fps, face.box, hands, hand_on_face,
+                             {id(s.hand): s.order for s in multi.slots if s.hand is not None}, events)
+                if recorder.elapsed(now) > MAX_SECONDS:
+                    record_toggle = True  # stop next frame (long clips are hard to send anyway)
 
             if tray is not None:
                 if tray.quit_requested.is_set():
@@ -195,7 +222,8 @@ def main(argv=None) -> int:
                              enabled, fps, cfg.degrees_per_step, to_px,
                              others=others + [x for x in hands if x is not hand
                                               and all(x is not o for o, _ in others)],
-                             dial_zone=cfg.dial_deadzone_deg)
+                             dial_zone=cfg.dial_deadzone_deg,
+                             recording=recorder.elapsed(now) if recorder.active else None)
                 if not window_ready:
                     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
                     cv2.resizeWindow(WINDOW, w, h)
@@ -210,6 +238,8 @@ def main(argv=None) -> int:
                 if key == ord(" "):
                     enabled = not enabled
                     tray.refresh()
+                if key in (ord("r"), ord("R")):
+                    record_toggle = True  # start / stop a clip (handled next frame)
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     # closed with X: hide to the tray, keep listening for gestures
                     cv2.destroyAllWindows()
@@ -220,6 +250,8 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if recorder.active:  # quitting mid-recording still saves the clip
+            recorder.stop()
         cap.release()
         tracker.close()
         face.close()

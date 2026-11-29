@@ -140,7 +140,7 @@ class Overlay:
 
     def _status(self, d, enabled: bool):
         label = "Active" if enabled else "Paused"
-        keys = "Space to " + ("pause" if enabled else "resume") + "  ·  Close to hide in tray"
+        keys = "Space to " + ("pause" if enabled else "resume") + "  ·  R to record  ·  Close to hide in tray"
         lw, _, _, _ = self._text_size(d, label, self._f_label)
         kw, _, _, _ = self._text_size(d, keys, self._f_small)
         x, y, h = 16, 16, 34
@@ -161,6 +161,19 @@ class Overlay:
         self._pill(d, (x0, y, x1, y + h))
         cy = y + h // 2
         d.ellipse((x0 + 14, cy - 5, x0 + 24, cy + 5), fill=P_GREEN if fps >= 20 else P_AMBER)
+        d.text((x0 + 32, cy), text, font=self._f_label, fill=TEXT, anchor="lm")
+        return x0
+
+    def _rec(self, d, x_right: int, seconds: float):
+        """Red 'REC 0:07' pill while a clip is being recorded."""
+        text = f"REC  {int(seconds) // 60}:{int(seconds) % 60:02d}"
+        tw, _, _, _ = self._text_size(d, text, self._f_label)
+        x1, y, h = x_right - 8, 16, 34
+        x0 = x1 - (14 + 10 + 8 + tw + 14)
+        self._pill(d, (x0, y, x1, y + h))
+        cy = y + h // 2
+        if int(seconds * 2) % 2 == 0:  # blinking dot
+            d.ellipse((x0 + 14, cy - 5, x0 + 24, cy + 5), fill=(255, 69, 58, 255))
         d.text((x0 + 32, cy), text, font=self._f_label, fill=TEXT, anchor="lm")
 
     def _volume(self, d, w: int, h: int, volume: float, muted: bool):
@@ -222,7 +235,9 @@ class Overlay:
     # ------------------------------------------------------------------ main
     def draw(self, frame, hand: Optional[HandObservation], state: GestureState,
              volume: float, muted: bool, enabled: bool, fps: float, deg_per_step: float,
-             to_pixels, others=(), debug: str = "", dial_zone: float = 20.0) -> None:
+             to_pixels, others=(), debug: str = "", dial_zone: float = 20.0,
+             recording: Optional[float] = None) -> None:
+        """recording: seconds recorded so far while a clip is being recorded, else None."""
         h, w = frame.shape[:2]
         self._draw_hand_marks(frame, hand, state, deg_per_step, to_pixels, others, dial_zone)
 
@@ -232,7 +247,9 @@ class Overlay:
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
         self._status(d, enabled)
-        self._fps(d, w, fps)
+        fps_x0 = self._fps(d, w, fps)
+        if recording is not None:
+            self._rec(d, fps_x0, recording)
         self._volume(d, w, h, volume, muted)
         hint = self._hint_for(state) if enabled else "Gestures are paused"
         if hint:

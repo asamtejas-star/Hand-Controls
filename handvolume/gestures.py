@@ -76,8 +76,12 @@ class GestureConfig:
     ok_pinch_touch: float = 0.20        # same, made as an OK sign (other three fingers straight up)
     pinch_max_speed: float = 3.0        # pinch moving faster than this (hand sizes/s) = hand dropping, not a drag
     pinch_speed_window_s: float = 0.1   # ...measured over about this long
-    side_pinch_touch: float = 0.40     # pinch seen side-on (looks like pointing): thumb-index gap to start
-    side_pinch_release: float = 0.44    # ...and to let go (real pointing measured 0.44+)
+    # pinch seen side-on (looks like pointing): thumb-index gap to start, and to let go.
+    # Was 0.40 / 0.44, but a "C" with a visible gap between thumb and index measured
+    # 0.33-0.39 (2026-11-30 clip) and moved the volume 38 times. Real side-on pinches
+    # dip lower when they close: at 0.30 / 0.36 the real clip keeps 61 of 65 steps.
+    side_pinch_touch: float = 0.30
+    side_pinch_release: float = 0.36
     # dial: open "claw" hand twisted like a knob (tuned on recorded video)
     circle_volume: bool = False         # pointing finger drawing circles (switched off: pinch only)
     claw_dial: bool = False             # wide-claw dial (switched off)
@@ -221,7 +225,7 @@ def fingers_together(lm: Sequence[Point], max_gap: float = 1.4) -> bool:
 
 def classify_pose(lm: Sequence[Point], ratio: float = 1.12, curl_ratio: float = 1.0,
                   point_ratio: float = 0.98, point_dominance: float = 1.15,
-                  pinch_touch: float = 0.16, point_pinch: float = 0.40,
+                  pinch_touch: float = 0.16, point_pinch: float = 0.30,
                   ok_touch: float = 0.20) -> Pose:
     """point_pinch: a hand that looks like it's pointing but has the thumb this close
     (x hand size) to the index fingertip is a pinch seen side-on. With the hand turned

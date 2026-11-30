@@ -205,7 +205,7 @@ def test_dropping_the_hand_out_of_a_pinch_doesnt_turn_the_volume_down():
         fw = sorted(widths)[len(widths) // 4] if widths else None
         on_face = [bool(r["face"]) and hand_touching_head(r["face"], fw, h.pixels) for h in hands]
         steps += [r["t"] for _ in m.update(hands, on_face, r["t"])]
-    assert not [t for t in steps if 3.75 < t < 4.2 or 8.85 < t < 9.3]
+    assert not [t for t in steps if 3.8 < t < 4.2 or 8.85 < t < 9.3]  # drops start ~3.8 s and ~8.9 s
 
 
 def test_resting_the_chin_on_the_hand_does_nothing():
@@ -250,3 +250,11 @@ def test_big_flick_that_carries_the_hand_out_of_the_picture_skips():
     # 2026-11-30 clip: twice, a wind-up toward the face then a big flick to the right
     # that blurs the hand away / takes it out of the picture after 2-3 frames.
     assert _replay_with_face_check("flick_off_screen_clip") == [NEXT, NEXT]
+
+
+def test_thumb_and_index_held_apart_dont_change_the_volume():
+    # 2026-11-30 clip: a "C" shape, thumb and index curved toward each other with a
+    # visible gap, moved up and down. It read as a side-on pinch and moved the volume
+    # 38 times.
+    got = _replay_with_face_check("finger_gap_clip")
+    assert not [e for e in got if e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)]

@@ -1,6 +1,6 @@
 # Hand Controls
 
-Control your PC's volume with hand gestures in front of the webcam, the way BMW gesture control works.
+Control your PC's volume with hand gestures in front of the webcam.
 
 ## Gestures
 

@@ -214,3 +214,10 @@ def test_resting_the_chin_on_the_hand_does_nothing():
     # hand passing in front of the face as a fist can still mute.)
     got = _replay_with_face_check("chin_rest_clip")
     assert not [e for e in got if e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)]
+
+
+def test_two_fingers_resting_on_the_chin_dont_pause():
+    # 2026-11-30 clip: index and middle fingers resting on the chin (the two-finger
+    # sign), thumb tucked under it. Half the hand is over the head, so the face check
+    # flickered, and with no delay after leaving the face that paused the music.
+    assert _replay_with_face_check("fingers_on_chin_clip") == []

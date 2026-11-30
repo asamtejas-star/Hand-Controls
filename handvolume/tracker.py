@@ -156,13 +156,14 @@ def fingertips_on_head(box: Tuple[int, int, int, int], pixels: List[Tuple[int, i
     edge). A pinch held up beside the head for the volume sits further out
     (1.22-1.6), so `reach` stops at 1.2 face widths either side."""
     x, y, w, h = box
-    tips = [pixels[i] for i in (4, 8)]
-    if all(x - (reach - 1) * w <= px <= x + reach * w and y - 0.3 * h <= py <= y + 1.0 * h for px, py in tips):
-        return True
+    on_head = lambda px, py: x - (reach - 1) * w <= px <= x + reach * w and y - 0.3 * h <= py <= y + 1.0 * h
     # under the chin, as when resting the chin on the hand: tips 1.0-1.3 face heights
     # down, within the face's width (2026-11-30 clip). Pinches held beside the head
     # are further out to the side, so they're not affected.
-    return all(x - 0.1 * w <= px <= x + 1.1 * w and y + 1.0 * h <= py <= y + 1.4 * h for px, py in tips)
+    under_chin = lambda px, py: x - 0.1 * w <= px <= x + 1.1 * w and y + 1.0 * h <= py <= y + 1.4 * h
+    # each tip in either place: fingers on the chin with the thumb tucked below it
+    # put one tip in each (2026-11-30 clip)
+    return all(on_head(*pixels[i]) or under_chin(*pixels[i]) for i in (4, 8))
 
 
 def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: List[Tuple[int, int]],

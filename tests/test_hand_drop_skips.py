@@ -14,7 +14,8 @@ def track_events(name):
     out = []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if "lm" not in r:
-            rec.update(None, r["t"])
+            # a big flick can be counted the moment the hand leaves the picture
+            out += [e for e in rec.update(None, r["t"]) if e in (NEXT, PREV)]
             continue
         out += [e for e in rec.update([tuple(p) for p in r["lm"]], r["t"], r["hand"], r["on_face"])
                 if e in (NEXT, PREV)]

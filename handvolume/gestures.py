@@ -95,6 +95,8 @@ class GestureConfig:
     dial_volume_steps: int = 2          # 2% volume steps per dial step (2 = 4% per step)
     dial_move_reset_scale: float = 0.25 # hand moving this much (x hand size) in one frame pauses the dial
     hold_s: float = 0.2
+    flick_exit_speed: float = 7.0       # hand vanishing while moving sideways this fast (hand lengths/s, last step) = flick
+    flick_exit_avg_speed: float = 2.5   # ...and at least this fast over the last 0.15 s
     flick_after_face_s: float = 0.2     # a flick starting from the hand touching the face (or this soon after) doesn't count
     face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
     hold_still_scale: float = 0.25      # fingertips may drift this much (x hand size) during a hold
@@ -433,6 +435,7 @@ class GestureRecognizer:
             # Fast movements blur and the tracker can drop a few frames:
             # ride through short gaps instead of throwing away gesture progress.
             if t - self._last_seen_t <= cfg.dropout_grace_s:
+                events.extend(self._check_exit_flick())
                 return events
             pose = self._stable_pose(Pose.NONE)
             self._reset_motion()
@@ -702,6 +705,36 @@ class GestureRecognizer:
         if best:
             return self._skip(1 if best > 0 else -1, t)
         return []
+
+    def _check_exit_flick(self) -> List[EventType]:
+        """A big flick carries the hand out of the picture (or blurs it away) before the
+        tracker sees much of it: in the user's 2026-11-30 clip only 2-3 frames, about a
+        third of a hand length, then nothing. So when the hand vanishes while moving fast
+        sideways, that counts as the flick. Measured on the frames just before it went:
+        the user's flicks 7.4 and 13.5 hand lengths/s on the last step; moving a phone
+        about, the fastest non-flick that vanished, 5.9-6.3."""
+        cfg, hist = self.cfg, self._palm_hist
+        if len(hist) < 2 or hist[-1][0] != self._last_seen_t:
+            return []  # the hand wasn't an open hand when it went (or already handled)
+        t = hist[-1][0]
+        # (no "just made another shape" or "raising the hand" hold-off here: a big flick's
+        # wind-up lifts the hand and can briefly look like pointing; the fast sideways
+        # last step is what counts)
+        if t - self._last_swipe_t <= cfg.swipe_cooldown_s:
+            return []
+        recent = [h for h in hist if t - h[0] <= 0.15]
+        a, b, c = recent[0], hist[-2], hist[-1]
+        if len(recent) < 2 or c[0] - a[0] < 0.04 or c[0] - b[0] > 0.1:
+            return []
+        s = sorted(h[2] for h in recent)[len(recent) // 2]
+        vx = (c[1][0] - a[1][0]) / (c[0] - a[0]) / s
+        vy = (c[1][1] - a[1][1]) / (c[0] - a[0]) / s
+        last = (c[1][0] - b[1][0]) / (c[0] - b[0]) / s
+        if abs(last) < cfg.flick_exit_speed or abs(vx) < cfg.flick_exit_avg_speed                 or abs(vy) > 0.5 * abs(vx) or (last > 0) != (vx > 0):
+            return []
+        if self._last_on_face_t >= a[0] - cfg.flick_after_face_s:
+            return []
+        return self._skip(1 if vx > 0 else -1, t)
 
     def _skip(self, direction: int, t: float) -> List[EventType]:
         """direction: +1 = moving right / turning clockwise on screen (next), -1 = left /

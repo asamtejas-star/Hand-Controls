@@ -244,3 +244,9 @@ def test_taking_the_hand_away_from_the_face_after_coughing_doesnt_skip():
     # 2026-11-30 clip: cough into the elbow, hand rested on the chin, then swept off
     # the face to the shoulder. The sweep read as a flick right and skipped the track.
     assert _replay_with_face_check("cough_clip") == []
+
+
+def test_big_flick_that_carries_the_hand_out_of_the_picture_skips():
+    # 2026-11-30 clip: twice, a wind-up toward the face then a big flick to the right
+    # that blurs the hand away / takes it out of the picture after 2-3 frames.
+    assert _replay_with_face_check("flick_off_screen_clip") == [NEXT, NEXT]

@@ -70,6 +70,9 @@ class GestureConfig:
     pinch_step_scale: float = 0.10      # pinch slider: hand travel (x hand size) per volume step
     pinch_touch: float = 0.16           # thumb-index tip distance (x hand size) to count as touching
     pinch_release: float = 0.24         # ...and to count as let go once pinching
+    pinch_opening: float = 0.08         # gap this much above the pinch's tightest = fingers letting go: slider pauses
+    pinch_opening_window_s: float = 0.6 # ...compared with the tightest in this last moment
+    pinch_firm: float = 0.20            # ...when that was firmly touching
     ok_pinch_touch: float = 0.20        # same, made as an OK sign (other three fingers straight up)
     pinch_max_speed: float = 3.0        # pinch moving faster than this (hand sizes/s) = hand dropping, not a drag
     pinch_speed_window_s: float = 0.1   # ...measured over about this long
@@ -385,6 +388,7 @@ class GestureRecognizer:
         self._frame_dt = 1 / 30.0  # running average time between frames
         self._appear_t: Optional[float] = None  # when the current hand came into view
         self._last_on_face_t = -1e9
+        self._pinch_gaps: Deque[Tuple[float, float]] = deque()  # recent (t, thumb-index gap) in this pinch
         self._last_shape_t = -1e9  # last time the hand really made a fist / two fingers / point / pinch
         self._shape_run = 0        # consecutive frames read as one of those
         self._holding_run = 0      # consecutive frames flagged as holding something
@@ -497,6 +501,7 @@ class GestureRecognizer:
         if pose != Pose.PINCH:
             self._pinch_anchor = None
             self._pinch_speed_hist.clear()
+            self._pinch_gaps.clear()
 
         if ignore_still and pose in (Pose.FIST, Pose.PEACE, Pose.POINT, Pose.PINCH):
             # hand resting on / touching the face: ignore still gestures (flicks still work)
@@ -523,7 +528,24 @@ class GestureRecognizer:
                 # slider: deliberate drags were <= ~2 hand sizes/s, dropping it 3.4-18 (2026-11-29 clip)
                 self._pinch_anchor = y
                 self._pending_steps = 0
-            if raw_pose == Pose.PINCH and not dropping:
+            # fingers opening (about to drop the hand): pause the slider. In the user's
+            # 2026-11-29 clip the hand started falling a split second before it was fast
+            # enough to count as dropping, while the thumb and index were already pulling
+            # apart (gap 0.13 -> 0.22-0.33), and that fired 3-4 steps down every drop.
+            # The anchor is kept, so if the fingers close again nothing is lost.
+            gap = _dist(lm[THUMB_TIP], lm[INDEX_TIP]) / max(scale, 1e-6)
+            pg = self._pinch_gaps
+            while pg and t - pg[0][0] > cfg.pinch_opening_window_s:
+                pg.popleft()  # compare with the recent tightest only: seen side-on the gap drifts
+            tightest = min((g for _, g in pg), default=None)
+            # only for a pinch seen touching: side-on the tracker never shows the tips
+            # together (0.24-0.42) and the gap wobbles as the hand turns
+            opening = tightest is not None and tightest <= cfg.pinch_firm and gap > tightest + cfg.pinch_opening
+            if raw_pose == Pose.PINCH:
+                pg.append((t, gap))
+            if opening:
+                self._pending_steps = 0
+            if raw_pose == Pose.PINCH and not dropping and not opening:
                 step = cfg.pinch_step_scale * scale
                 if self._pinch_anchor is None:
                     self._pinch_anchor = y

@@ -95,7 +95,7 @@ class GestureConfig:
     dial_volume_steps: int = 2          # 2% volume steps per dial step (2 = 4% per step)
     dial_move_reset_scale: float = 0.25 # hand moving this much (x hand size) in one frame pauses the dial
     hold_s: float = 0.2
-    face_linger_s: float = 0.5          # still gestures stay ignored this long after the hand was on the face
+    face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
     hold_still_scale: float = 0.25      # fingertips may drift this much (x hand size) during a hold
     knuckles_min: float = 0.25          # how squarely the front of the fist must face the camera for mute
     # swipe / "usher" flick (tuned on recorded video)

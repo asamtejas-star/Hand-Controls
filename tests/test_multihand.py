@@ -149,3 +149,27 @@ def test_ok_sign_pinch_changes_the_volume_smoothly():
     assert got.count(EventType.VOLUME_UP) >= 9 and got.count(EventType.VOLUME_DOWN) >= 8
     assert set(got) <= {EventType.VOLUME_UP, EventType.VOLUME_DOWN}
     assert pinch_frames >= 70
+
+
+def test_two_fingers_resting_on_the_face_never_pauses():
+    # the face check drops out now and then while a hand rests on the face; a dropout
+    # longer than the 0.2 s two-finger hold used to pause the music (user, 2026-11-29)
+    from handvolume.gestures import GestureConfig
+    two = make_two_together()
+    def run(cfg):
+        rec, got = GestureRecognizer(cfg), []
+        for i in range(4 * FPS):
+            got += rec.update(two, i / FPS, None, i % FPS < 18)   # off the face 0.4 s of every second
+        return got
+    assert PLAY not in run(GestureConfig())
+    assert PLAY in run(GestureConfig(face_linger_s=0.0))  # what happened before
+
+
+def test_two_fingers_work_once_the_hand_has_left_the_face():
+    rec, got = GestureRecognizer(), []
+    two = make_two_together()
+    for i in range(FPS):
+        got += rec.update(two, i / FPS, None, True)
+    for i in range(FPS, 3 * FPS):
+        got += rec.update(two, i / FPS, None, False)
+    assert got == [PLAY]

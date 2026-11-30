@@ -92,6 +92,7 @@ class GestureConfig:
     dial_volume_steps: int = 2          # 2% volume steps per dial step (2 = 4% per step)
     dial_move_reset_scale: float = 0.25 # hand moving this much (x hand size) in one frame pauses the dial
     hold_s: float = 0.2
+    face_linger_s: float = 0.5          # still gestures stay ignored this long after the hand was on the face
     hold_still_scale: float = 0.25      # fingertips may drift this much (x hand size) during a hold
     knuckles_min: float = 0.25          # how squarely the front of the fist must face the camera for mute
     # swipe / "usher" flick (tuned on recorded video)
@@ -383,6 +384,7 @@ class GestureRecognizer:
         self._last_seen_t = -1e9
         self._frame_dt = 1 / 30.0  # running average time between frames
         self._appear_t: Optional[float] = None  # when the current hand came into view
+        self._last_on_face_t = -1e9
         self._last_shape_t = -1e9  # last time the hand really made a fist / two fingers / point / pinch
         self._shape_run = 0        # consecutive frames read as one of those
         self._holding_run = 0      # consecutive frames flagged as holding something
@@ -455,7 +457,13 @@ class GestureRecognizer:
         if self._shape_run >= cfg.pose_stable_frames:
             self._last_shape_t = t
         self._holding_run = self._holding_run + 1 if holding else 0
-        ignore_still = on_face or holding
+        # The face check flickers while a hand rests on the face (it sits right at the
+        # edge of the head zone, or of the face-distance size test), and a single
+        # missed frame was enough to let a 0.2 s two-finger hold pause the music.
+        # So once on the face, still gestures stay ignored until it's clearly left.
+        if on_face:
+            self._last_on_face_t = t
+        ignore_still = on_face or holding or t - self._last_on_face_t <= cfg.face_linger_s
         # Fast circling blurs the finger so it can look curled (read as a fist) for
         # several frames. While pointing, ride through such frames for a moment
         # instead of treating them as a change of gesture.

@@ -238,3 +238,9 @@ def test_hand_resting_on_the_mouth_counts_as_on_the_face():
             on += hand_touching_head(r["face"], fw, [tuple(p) for p in h["px"]])
     assert on >= 0.75 * total
     assert _replay_with_face_check("hand_on_mouth_clip") == []
+
+
+def test_taking_the_hand_away_from_the_face_after_coughing_doesnt_skip():
+    # 2026-11-30 clip: cough into the elbow, hand rested on the chin, then swept off
+    # the face to the shoulder. The sweep read as a flick right and skipped the track.
+    assert _replay_with_face_check("cough_clip") == []

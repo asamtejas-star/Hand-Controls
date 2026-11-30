@@ -95,6 +95,7 @@ class GestureConfig:
     dial_volume_steps: int = 2          # 2% volume steps per dial step (2 = 4% per step)
     dial_move_reset_scale: float = 0.25 # hand moving this much (x hand size) in one frame pauses the dial
     hold_s: float = 0.2
+    flick_after_face_s: float = 0.2     # a flick starting from the hand touching the face (or this soon after) doesn't count
     face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
     hold_still_scale: float = 0.25      # fingertips may drift this much (x hand size) during a hold
     knuckles_min: float = 0.25          # how squarely the front of the fist must face the camera for mute
@@ -671,11 +672,15 @@ class GestureRecognizer:
         # flick started), not just the oldest sample, so a wind-up doesn't hide it.
         lo = min(hist, key=lambda h: h[1][0])
         hi = max(hist, key=lambda h: h[1][0])
+        # A movement that starts from the hand touching the face is the hand being taken
+        # away (after coughing into it, resting the chin on it, ...), not a flick. A flick
+        # started with the hand held up in front of the face isn't touching it, so works.
+        left_face = lambda start_t: self._last_on_face_t >= start_t - cfg.flick_after_face_s
         for start, direction in ((lo, 1), (hi, -1)):
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
             if start[0] < t and dx >= cfg.swipe_min_dist_scale * ref_scale \
-                    and abs(dy) <= cfg.swipe_max_slope * dx:
+                    and abs(dy) <= cfg.swipe_max_slope * dx and not left_face(start[0]):
                 return self._skip(direction, t)
         # Wrist flick: the hand turned a lot in a very short time (tuned on a recorded
         # clip: ~60-70 degrees in 0.1 s; slow deliberate twists stay well under this).
@@ -692,7 +697,7 @@ class GestureRecognizer:
                 turned = _wrap_deg(roll - h[4])
                 speed = abs(turned) / max(dt - credit, 0.02)
                 if abs(turned) >= cfg.flick_roll_deg and speed >= cfg.flick_roll_speed \
-                        and abs(turned) > abs(best):
+                        and abs(turned) > abs(best) and not left_face(h[0]):
                     best = turned
         if best:
             return self._skip(1 if best > 0 else -1, t)

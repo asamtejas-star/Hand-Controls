@@ -383,13 +383,26 @@ def test_scratching_face_never_flicks():
     assert run_on_face(frames) == []
 
 
-def test_flick_starting_on_face_and_leaving_it_still_counts():
+def test_hand_taken_away_from_the_face_is_not_a_flick():
+    # 2026-11-30: sweeping the hand off the face after coughing into it skipped the
+    # track. A movement that starts with the hand touching the face doesn't count.
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     flick = [shift(base, 0.12 * k, 0) for k in range(8)]
     rec = GestureRecognizer()
     events = []
     for i, lm in enumerate([base] * 5 + flick):
         events += rec.update(lm, i / FPS, "Right", on_face=i < 9)  # leaves the face partway
+    assert events == []
+
+
+def test_flick_started_in_front_of_the_face_counts():
+    # held up in front of the face is not touching it (see touching_head), so it works
+    base = make_hand({"i", "m", "r", "p"}, ox=0.8)
+    flick = [shift(base, 0.12 * k, 0) for k in range(8)]
+    rec = GestureRecognizer()
+    events = []
+    for i, lm in enumerate([base] * 5 + flick):
+        events += rec.update(lm, i / FPS, "Right", on_face=False)
     assert events == [EventType.NEXT_TRACK]
 
 

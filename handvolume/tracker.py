@@ -175,7 +175,21 @@ def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: Li
     ratio = hand_size_px(pixels) / max(face_w, 1.0)
     if ratio < in_front_ratio and head_overlap(box, pixels) >= overlap_min:
         return True
-    return ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels)
+    if ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels):
+        return True
+    return ratio < 1.0 and resting_on_lower_face(box, pixels)
+
+
+def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:
+    """Hand coming up from below onto the mouth or chin: the wrist below the chin and
+    the highest fingertip at mouth/chin level, within the face's width. The size test
+    can't tell this from a hand held out in front: with the head turned the face looks
+    smaller and the hand measured 0.77-0.92 (2026-11-30 clip). A gesture shown to the
+    camera points up, past the mouth."""
+    x, y, w, h = box
+    top = min((4, 8, 12, 16, 20), key=lambda i: pixels[i][1])
+    tu, tv = (pixels[top][0] - x) / w, (pixels[top][1] - y) / h
+    return (pixels[0][1] - y) / h > 1.2 and 0.5 <= tv <= 1.15 and -0.1 <= tu <= 1.1
 
 
 class FaceGuard:

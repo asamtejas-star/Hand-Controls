@@ -221,3 +221,20 @@ def test_two_fingers_resting_on_the_chin_dont_pause():
     # sign), thumb tucked under it. Half the hand is over the head, so the face check
     # flickered, and with no delay after leaving the face that paused the music.
     assert _replay_with_face_check("fingers_on_chin_clip") == []
+
+
+def test_hand_resting_on_the_mouth_counts_as_on_the_face():
+    # 2026-11-30 clip: head turned to the side, hand resting on the mouth and chin.
+    # The turned face looks smaller, so by size the hand seemed held out in front
+    # (0.77-0.92) and only 17 of 226 frames counted as on the face.
+    from collections import deque
+    from handvolume.tracker import hand_touching_head
+    widths, on, total = deque(maxlen=90), 0, 0
+    for r in json.loads((DATA / "hand_on_mouth_clip.json").read_text()):
+        widths.append(r["face"][2])
+        fw = sorted(widths)[len(widths) // 4]
+        for h in r["hands"]:
+            total += 1
+            on += hand_touching_head(r["face"], fw, [tuple(p) for p in h["px"]])
+    assert on >= 0.75 * total
+    assert _replay_with_face_check("hand_on_mouth_clip") == []

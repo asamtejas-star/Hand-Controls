@@ -218,3 +218,9 @@ def test_dropping_the_hand_out_of_a_pinch_doesnt_turn_the_volume_down():
         on_face = [bool(r["face"]) and hand_touching_head(r["face"], fw, h.pixels) for h in hands]
         steps += [r["t"] for _ in m.update(hands, on_face, r["t"])]
     assert not [t for t in steps if 3.75 < t < 4.2 or 8.85 < t < 9.3]
+
+
+def test_resting_the_chin_on_the_hand_does_nothing():
+    # 2026-11-30 clip: chin resting on the hand, thumb and index tucked under it (a
+    # pinch shape just below the chin). It turned the volume up once.
+    assert _replay_with_face_check("chin_rest_clip") == []

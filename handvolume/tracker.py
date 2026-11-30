@@ -156,17 +156,25 @@ def fingertips_on_head(box: Tuple[int, int, int, int], pixels: List[Tuple[int, i
     edge). A pinch held up beside the head for the volume sits further out
     (1.22-1.6), so `reach` stops at 1.2 face widths either side."""
     x, y, w, h = box
-    return all(x - (reach - 1) * w <= pixels[i][0] <= x + reach * w and y - 0.3 * h <= pixels[i][1] <= y + 1.0 * h
-               for i in (4, 8))
+    tips = [pixels[i] for i in (4, 8)]
+    if all(x - (reach - 1) * w <= px <= x + reach * w and y - 0.3 * h <= py <= y + 1.0 * h for px, py in tips):
+        return True
+    # under the chin, as when resting the chin on the hand: tips 1.0-1.3 face heights
+    # down, within the face's width (2026-11-30 clip). Pinches held beside the head
+    # are further out to the side, so they're not affected.
+    return all(x - 0.1 * w <= px <= x + 1.1 * w and y + 1.0 * h <= py <= y + 1.4 * h for px, py in tips)
 
 
 def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: List[Tuple[int, int]],
-                       overlap_min: float = 0.4, in_front_ratio: float = 0.75) -> bool:
-    """Most of the hand over the head, or its fingertips on it, at the face's distance."""
-    hp = hand_size_px(pixels)
-    if hp / max(face_w, 1.0) >= in_front_ratio:
-        return False  # held out in front of the face
-    return head_overlap(box, pixels) >= overlap_min or fingertips_on_head(box, pixels)
+                       overlap_min: float = 0.4, in_front_ratio: float = 0.75,
+                       tips_extra_ratio: float = 0.05) -> bool:
+    """Most of the hand over the head, or its fingertips on it, at the face's distance.
+    Fingertips on the head get a slightly looser distance test: resting the chin on
+    the hand measured 0.68-0.76 (hand / face size), right on the 0.75 line."""
+    ratio = hand_size_px(pixels) / max(face_w, 1.0)
+    if ratio < in_front_ratio and head_overlap(box, pixels) >= overlap_min:
+        return True
+    return ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels)
 
 
 class FaceGuard:

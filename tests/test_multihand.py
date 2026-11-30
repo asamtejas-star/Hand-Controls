@@ -173,3 +173,31 @@ def test_two_fingers_work_once_the_hand_has_left_the_face():
     for i in range(FPS, 3 * FPS):
         got += rec.update(two, i / FPS, None, False)
     assert got == [PLAY]
+
+
+def _replay_with_face_check(name):
+    """Replay a recorded clip, working out 'on the face' again with the current rules
+    (the face width is a low percentile of recent face boxes, as in FaceGuard)."""
+    from collections import deque
+    from handvolume.tracker import hand_touching_head
+    widths, m, got = deque(maxlen=90), MultiHand(), []
+    for r in json.loads((DATA / f"{name}.json").read_text()):
+        if r["face"]:
+            widths.append(r["face"][2])
+        hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
+                 for h in r["hands"]]
+        fw = sorted(widths)[len(widths) // 4] if widths else None
+        on_face = [bool(r["face"]) and hand_touching_head(r["face"], fw, h.pixels) for h in hands]
+        got += m.update(hands, on_face, r["t"])
+    return got
+
+
+def test_fiddling_with_an_earbud_barely_touches_the_volume():
+    # 2026-11-29 clip: adjusting an earbud for 18 s; thumb and index meet at the ear
+    # with the rest of the hand hanging below it. It changed the volume 34 times.
+    assert len(_replay_with_face_check("earbud_touch_clip")) <= 6
+
+
+def test_pinch_held_beside_the_face_still_changes_the_volume():
+    got = _replay_with_face_check("pinch_beside_face_clip")
+    assert got.count(EventType.VOLUME_UP) >= 12 and got.count(EventType.VOLUME_DOWN) >= 12

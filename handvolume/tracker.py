@@ -147,6 +147,28 @@ def touching_head(overlap: float, hand_px: float, face_w: float,
     return overlap >= overlap_min and hand_px / max(face_w, 1.0) < in_front_ratio
 
 
+def fingertips_on_head(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
+                       reach: float = 1.2) -> bool:
+    """Thumb and index tips both on the head, out to the ears: touching the face,
+    fiddling with an earbud or glasses. Most of the hand can hang below or beside
+    the head then (only 10-38% of it inside the head zone in the user's 2026-11-29
+    earbud clip, where the tips sat 0.93-1.32 face widths from the face's left
+    edge). A pinch held up beside the head for the volume sits further out
+    (1.22-1.6), so `reach` stops at 1.2 face widths either side."""
+    x, y, w, h = box
+    return all(x - (reach - 1) * w <= pixels[i][0] <= x + reach * w and y - 0.3 * h <= pixels[i][1] <= y + 1.0 * h
+               for i in (4, 8))
+
+
+def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: List[Tuple[int, int]],
+                       overlap_min: float = 0.4, in_front_ratio: float = 0.75) -> bool:
+    """Most of the hand over the head, or its fingertips on it, at the face's distance."""
+    hp = hand_size_px(pixels)
+    if hp / max(face_w, 1.0) >= in_front_ratio:
+        return False  # held out in front of the face
+    return head_overlap(box, pixels) >= overlap_min or fingertips_on_head(box, pixels)
+
+
 class FaceGuard:
     """Detects the face so a hand touching the head can be ignored.
 
@@ -217,7 +239,7 @@ class FaceGuard:
         fw = self.face_width or self.box[2]
         hp = hand_size_px(hand.pixels)
         self.last_ratio = hp / fw
-        return touching_head(self.last_overlap, hp, fw, self.overlap_min, self.in_front_ratio)
+        return hand_touching_head(self.box, fw, hand.pixels, self.overlap_min, self.in_front_ratio)
 
     def close(self) -> None:
         self._detector.close()

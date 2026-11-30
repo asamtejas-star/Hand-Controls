@@ -128,8 +128,8 @@ def main(argv=None) -> int:
             now = time.monotonic()
 
             ts_ms = int((now - t0) * 1000)
-            face.update(frame, ts_ms, now)
             hands = tracker.process_all(frame, ts_ms)
+            face.update(frame, ts_ms, now, hands)  # after the hands: a hand can be mistaken for a face
             # each hand has its own recognizer; the same gesture from both hands only counts once
             hand_on_face = [face.hand_on_face(x) for x in hands]
             events = multi.update(hands, hand_on_face, now)

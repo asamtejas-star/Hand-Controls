@@ -192,6 +192,32 @@ def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int
     return (pixels[0][1] - y) / h > 1.2 and 0.5 <= tv <= 1.15 and -0.1 <= tu <= 1.1
 
 
+def box_is_a_hand(box, hands_px, min_inside: float = 0.7) -> bool:
+    """The face detector sometimes boxes a hand held beside the head as a face. Such a
+    box holds 71-100% of that hand's landmarks; a real face box held at most 67%, with
+    a hand resting on the face (recorded clips, 2026-11-29/30)."""
+    x, y, w, h = box
+    return any(sum(1 for a, b in px if x <= a <= x + w and y <= b <= y + h) >= min_inside * len(px)
+               for px in hands_px)
+
+
+def pick_face_box(boxes, current, face_w, max_jump: float = 0.75, hands_px=()):
+    """Which detection is the face. The detector sometimes takes a pinching hand held
+    beside the head for a face (2026-11-30 clip: the box jumped between the face and
+    the hand every few frames, and the hand flickered between "on the face" and not).
+    So follow the face already being tracked: the detection nearest it, and none if
+    they're all more than `max_jump` face widths away. With no face yet, the biggest."""
+    boxes = [b for b in boxes if not box_is_a_hand(b, hands_px)]
+    if not boxes:
+        return None
+    if current is None:
+        return max(boxes, key=lambda b: b[2] * b[3])
+    cx, cy = current[0] + current[2] / 2, current[1] + current[3] / 2
+    dist = lambda b: ((b[0] + b[2] / 2 - cx) ** 2 + (b[1] + b[3] / 2 - cy) ** 2) ** 0.5
+    near = min(boxes, key=dist)
+    return near if dist(near) <= max_jump * (face_w or current[2]) else None
+
+
 class FaceGuard:
     """Detects the face so a hand touching the head can be ignored.
 
@@ -222,6 +248,7 @@ class FaceGuard:
         self.last_ratio: Optional[float] = None
         self.in_front_ratio = in_front_ratio
         self._widths = deque(maxlen=90)  # recent face widths (~3 s)
+        self._far_run = 0  # frames in a row where only something far from the face was detected
 
     @property
     def face_width(self) -> Optional[float]:
@@ -232,21 +259,35 @@ class FaceGuard:
         s = sorted(self._widths)
         return s[len(s) // 4]
 
-    def update(self, frame_bgr, timestamp_ms: int, now_s: float) -> None:
+    def update(self, frame_bgr, timestamp_ms: int, now_s: float, hands=()) -> None:
+        """hands: this frame's HandObservations, so a hand mistaken for a face is skipped."""
         ts = max(int(timestamp_ms), self._last_ts + 1)
         self._last_ts = ts
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         result = self._detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
         self._now = now_s
-        if result.detections:
-            best = max(result.detections, key=lambda d: d.bounding_box.width * d.bounding_box.height)
-            b = best.bounding_box
-            self._widths.append(b.width)
+        boxes = [(d.bounding_box.origin_x, d.bounding_box.origin_y, d.bounding_box.width, d.bounding_box.height)
+                 for d in (result.detections or [])]
+        recent = self.box if now_s - self._box_t <= self.remember_s else None
+        hands_px = [h.pixels for h in hands]
+        boxes = [b for b in boxes if not box_is_a_hand(b, hands_px)]
+        b = pick_face_box(boxes, recent, self.face_width)
+        # Only something far away looks like a face. For a frame or two that's a hand
+        # mistaken for one; if it lasts, the face really is there (or the box being
+        # followed was the mistake, e.g. the app started on such a frame): switch.
+        self._far_run = self._far_run + 1 if (b is None and boxes) else 0
+        if self._far_run >= 10:
+            b = pick_face_box(boxes, None, None)
+            self._far_run = 0
+        if b is not None:
+            self._widths.append(b[2])
             fw = self.face_width
             # a box swollen by a hand over the face would misplace the head zone: keep the last good one
-            if self.box is None or b.width <= 1.15 * fw:
-                self.box = (b.origin_x, b.origin_y, b.width, b.height)
+            if self.box is None or b[2] <= 1.15 * fw:
+                self.box = b
             self._box_t = now_s
+        elif boxes:
+            pass  # only something far from the face looked like a face: keep the face where it was
         elif now_s - self._box_t > self.remember_s:
             # Only forget the face once nothing is covering it: a hand on the face
             # hides it from the detector, so it keeps the box alive (see hand_on_face).

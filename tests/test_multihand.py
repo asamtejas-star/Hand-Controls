@@ -258,3 +258,38 @@ def test_thumb_and_index_held_apart_dont_change_the_volume():
     # 38 times.
     got = _replay_with_face_check("finger_gap_clip")
     assert not [e for e in got if e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)]
+
+
+def test_face_detector_mistaking_the_hand_for_a_face_is_ignored():
+    # 2026-11-30 clip: a pinch held beside the head. Every few frames the face detector
+    # boxed the hand instead of the face, so the hand flickered "on the face" (greyed
+    # out) and the pinch was ignored for the first 0.8 s.
+    from collections import deque
+    from handvolume.tracker import hand_touching_head, pick_face_box
+    widths, box, flagged, far = deque(maxlen=90), None, 0, 0
+    for r in json.loads((DATA / "face_jumps_to_hand_clip.json").read_text()):
+        fw = sorted(widths)[len(widths) // 4] if widths else None
+        boxes = [tuple(r["face"])] if r["face"] else []
+        b = pick_face_box(boxes, box, fw, hands_px=[[tuple(p) for p in h["px"]] for h in r["hands"]])
+        far = far + 1 if (b is None and boxes) else 0   # as FaceGuard.update
+        if far >= 10:
+            b, far = pick_face_box(boxes, None, None), 0
+        if b is not None:
+            box = b
+            widths.append(b[2])
+        if box is None:
+            continue  # no face yet (the first frame's only "face" was the hand)
+        fw = sorted(widths)[len(widths) // 4]
+        flagged += sum(hand_touching_head(box, fw, [tuple(p) for p in h["px"]]) for h in r["hands"])
+    assert flagged == 0   # before the fix: 7 frames in the first 0.8 s
+
+
+def test_pick_face_box_follows_the_tracked_face():
+    from handvolume.tracker import pick_face_box
+    face, hand = (370, 220, 200, 200), (690, 210, 205, 205)
+    assert pick_face_box([face, hand], None, None) == hand          # no face yet: the biggest
+    assert pick_face_box([face, hand], face, 200) == face           # following the face
+    assert pick_face_box([hand], face, 200) is None                 # only the hand: ignore it
+    assert pick_face_box([(380, 225, 198, 198)], face, 200) == (380, 225, 198, 198)  # face moved a bit
+    hand_px = [(700 + 9 * (i % 5), 260 + 8 * (i // 5)) for i in range(21)]  # a hand inside `hand`
+    assert pick_face_box([face, hand], None, None, hands_px=[hand_px]) == face  # the box round a hand isn't a face

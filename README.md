@@ -17,7 +17,7 @@ Mute and play/pause need the hand held still for the moment, so itching or fidge
 
 Holding your hand up *in front of* your face is fine: everything works. The app tells the difference by size. A hand held out toward the camera looks bigger next to your face than one actually touching it. The top bar shows this as "hand/face": below 0.75 counts as touching.
 
-When your hand is touching your head (face, chin, cheek, temples, hair), the fist, two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts with your hand off your face, so scratching your face or taking your hand away from it (after coughing into it, say) won't skip songs. An usher that starts with your hand held up in front of your face still works.
+When your hand is touching your head (face, chin, cheek, temples, hair) or resting on your shoulder, the fist, two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts with your hand off your face, so scratching your face or taking your hand away from it (after coughing into it, say) won't skip songs. An usher that starts with your hand held up in front of your face still works.
 
 A hand that's busy with something (scrolling a phone, say) doesn't mute or play/pause. Fingers working at a phone keep shifting shape many times a second, and a fist or two fingers formed straight out of that is ignored and drawn greyed out; hold the gesture again once the hand has settled. A fist needs the fingertips folded right back, so a hand wrapped round a cup or phone doesn't read as one.
 

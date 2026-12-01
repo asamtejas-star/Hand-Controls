@@ -168,7 +168,7 @@ def fingertips_on_head(box: Tuple[int, int, int, int], pixels: List[Tuple[int, i
 
 def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: List[Tuple[int, int]],
                        overlap_min: float = 0.4, in_front_ratio: float = 0.75,
-                       tips_extra_ratio: float = 0.05) -> bool:
+                       tips_extra_ratio: float = 0.05, shoulder_ratio: float = 0.8) -> bool:
     """Most of the hand over the head, or its fingertips on it, at the face's distance.
     Fingertips on the head get a slightly looser distance test: resting the chin on
     the hand measured 0.68-0.76 (hand / face size), right on the 0.75 line."""
@@ -177,7 +177,20 @@ def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: Li
         return True
     if ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels):
         return True
+    if ratio < shoulder_ratio and on_shoulder(box, pixels):
+        return True
     return ratio < 1.0 and resting_on_lower_face(box, pixels)
+
+
+def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:
+    """Thumb and index at the shoulder: beside the face, chin level or below, with the
+    wrist hanging well below them. Used with the size test: on the shoulder the hand is
+    at the body's distance (0.55-0.77 x face width, 2026-12-01 clip), while a pinch held
+    up there for the volume is out toward the camera (0.83-0.95)."""
+    x, y, w, h = box
+    tx, ty = (pixels[4][0] + pixels[8][0]) / 2, (pixels[4][1] + pixels[8][1]) / 2
+    u, v = (tx - (x + w / 2)) / w, (ty - y) / h
+    return v >= 0.85 and 0.7 <= abs(u) <= 1.6 and (pixels[0][1] - y) / h >= 1.5
 
 
 def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:

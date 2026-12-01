@@ -19,7 +19,7 @@ Holding your hand up *in front of* your face is fine: everything works. The app 
 
 When your hand is touching your head (face, chin, cheek, temples, hair), the fist, two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts with your hand off your face, so scratching your face or taking your hand away from it (after coughing into it, say) won't skip songs. An usher that starts with your hand held up in front of your face still works.
 
-A hand that's holding something (a phone, a cup) is ignored and drawn greyed out, and so is a hand that's partly cut off by the edge of the picture. The app tells a grip from a fist by the 3D hand shape: in a fist the fingertips fold right back and the thumb wraps over the fingers; round an object they're held open.
+A hand that's busy with something (scrolling a phone, say) doesn't mute or play/pause. Fingers working at a phone keep shifting shape many times a second, and a fist or two fingers formed straight out of that is ignored and drawn greyed out; hold the gesture again once the hand has settled. A fist needs the fingertips folded right back, so a hand wrapped round a cup or phone doesn't read as one.
 
 Every action pops up at the bottom of the screen, like Windows' own volume flyout, even while the window is hidden in the tray.
 

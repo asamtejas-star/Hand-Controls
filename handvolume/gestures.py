@@ -104,6 +104,8 @@ class GestureConfig:
     flick_after_face_s: float = 0.2     # a flick starting from the hand touching the face (or this soon after) doesn't count
     face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
     hold_still_scale: float = 0.25      # fingertips may move this much against the palm (x hand size) during a hold
+    fumble_window_s: float = 1.5        # shape readings changing this many times within this long...
+    fumble_changes: int = 10            # ...= fingers busy with something held: a fist / two fingers formed then doesn't count
     hold_rearm_s: float = 0.5           # the same still gesture back within this long (only loosened between) doesn't fire again
     hold_open_reach: float = 1.3        # ...a fingertip this far from the wrist (x hand size) = the hand opened in between
     hold_jerk_scale: float = 0.2        # ...and the palm may change speed this much per frame (x hand size)
@@ -397,6 +399,9 @@ class GestureRecognizer:
         self._smooth_tip: Optional[Point] = None
         self._hold_start: Optional[float] = None
         self._hold_fired = False
+        self._raw_changes: Deque[float] = deque()  # recent times the raw shape reading changed
+        self._last_raw: Optional[Pose] = None
+        self._fumbled = False  # current shape formed while the fingers were fumbling with something
         self._fired_pose: Optional[Pose] = None  # still gesture that last fired (fist / two fingers)
         self._fired_seen_t = -1e9                # ...last seen at
         self._palm_hist: Deque[Tuple[float, Point, float, bool, float]] = deque()  # (t, palm centre, scale, on face, roll)
@@ -475,6 +480,13 @@ class GestureRecognizer:
                                  cfg.pinch_release if pinching else cfg.ok_pinch_touch)
         if raw_pose == Pose.POINT:
             self._last_point_raw_t = t
+        # Fingers fumbling with something held (scrolling a phone) make the reading jump
+        # between shapes many times a second; a deliberate gesture forms in a few changes.
+        if raw_pose != self._last_raw:
+            self._raw_changes.append(t)
+            self._last_raw = raw_pose
+        while self._raw_changes and t - self._raw_changes[0] > cfg.fumble_window_s:
+            self._raw_changes.popleft()
         # Mid-flick the hand blurs and is misread for a frame or two (as a pinch, a
         # point, or a grip). Only readings that last count as a real change.
         self._shape_run = self._shape_run + 1 if raw_pose in (Pose.FIST, Pose.PEACE, Pose.POINT, Pose.PINCH) else 0
@@ -507,6 +519,10 @@ class GestureRecognizer:
             # pointing finger shouldn't throw away a half-drawn circle. The
             # rotation tracker forgets it on its own after a short idle time.
             self._hold_start = None
+            # a fist / two fingers formed straight out of that fumbling doesn't count (2026-12-01
+            # clip: two fingers lifted off a phone held in the same hand paused the music, after
+            # 19-20 shape changes in 1.5 s; deliberate fists / two fingers in all clips: 1-6)
+            self._fumbled = len(self._raw_changes) >= cfg.fumble_changes
             # A fist (or two fingers) that loosens for a moment and closes again is the same
             # gesture, not a second one (2026-11-30 new-angle clip: a fist relaxed for 0.4 s
             # mid-hold and muted twice). Only a short loosening with no other gesture; opening
@@ -624,7 +640,9 @@ class GestureRecognizer:
                 self._hold_start = t
                 self._hold_anchor = tips
             hold_progress = min(1.0, (t - self._hold_start) / cfg.hold_s)
-            if hold_progress >= 1.0 and not self._hold_fired:
+            if self._fumbled:
+                self._hold_start, hold_progress = None, 0.0
+            elif hold_progress >= 1.0 and not self._hold_fired:
                 self._hold_fired = True
                 self._fired_pose, self._fired_seen_t = pose, t
                 events.append(EventType.MUTE_TOGGLE if pose == Pose.FIST else EventType.PLAY_PAUSE)
@@ -654,7 +672,7 @@ class GestureRecognizer:
             hold_progress=hold_progress,
             hand_scale=scale,
             knuckles=knuckles,
-            on_face=ignore_still,
+            on_face=ignore_still or (self._fumbled and pose in (Pose.FIST, Pose.PEACE)),  # drawn greyed out
             dial_on=self._dial_on or self._tilt_deg is not None,
             dial_deg=self._tilt_deg if self._tilt_deg is not None else (self._dial_roll if self._dial_on else 0.0),
             dial_roll=self._tilt_deg if self._tilt_deg is not None else hand_roll(lm),

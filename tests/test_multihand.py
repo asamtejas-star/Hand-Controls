@@ -326,3 +326,11 @@ def test_new_camera_angle_clip():
     # the thumb lying on the curled index finger of that fist isn't a pinch
     assert not [t for t, e in got if 17.2 < t < 18.5 and e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)]
     assert sum(e == EventType.VOLUME_UP for _, e in got) >= 35
+
+
+def test_two_fingers_lifted_off_a_held_phone_dont_play_pause():
+    # 2026-12-01: scrolling a phone held in one hand, twice lifting two fingers off it
+    # (3.6 s, 5.8 s) - both paused the music. Then the free hand made two fingers on
+    # purpose (9.9 s), which still should.
+    got = _replay_timed("phone_scroll_clip")
+    assert [round(t) for t, e in got if e == EventType.PLAY_PAUSE] == [10]

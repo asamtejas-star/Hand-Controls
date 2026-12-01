@@ -468,9 +468,11 @@ def test_deliberate_reversal_still_works():
 def make_pinch(ox=0.8, oy=0.7):
     """Thumb tip pressed against the index and middle fingertips, out in front of the palm."""
     hand = make_hand(set(), ox, oy)
-    hand[7], hand[8] = (ox - 0.045, oy - 0.27), (ox - 0.03, oy - 0.25)     # index reaching to thumb
-    hand[11], hand[12] = (ox - 0.02, oy - 0.27), (ox - 0.015, oy - 0.25)  # middle reaching to thumb
-    hand[3], hand[4] = (ox - 0.06, oy - 0.20), (ox - 0.035, oy - 0.245)   # thumb tip meets them
+    # (index reaching out to the thumb, about 0.7 hand sizes from its knuckle as in real pinches)
+    hand[6] = (ox - 0.07, oy - 0.37)                                        # index bent over at the tip
+    hand[7], hand[8] = (ox - 0.045, oy - 0.33), (ox - 0.03, oy - 0.33)     # index reaching to thumb
+    hand[11], hand[12] = (ox - 0.02, oy - 0.33), (ox - 0.015, oy - 0.33)  # middle reaching to thumb
+    hand[3], hand[4] = (ox - 0.06, oy - 0.26), (ox - 0.035, oy - 0.325)   # thumb tip meets them
     return hand
 
 
@@ -627,8 +629,9 @@ def test_dial_on_face_ignored():
 def make_thumb_index_pinch(ox=0.8, oy=0.7):
     """Thumb tip on the index fingertip; middle/ring/pinky just relaxed or curled."""
     hand = make_hand(set(), ox, oy)
-    hand[7], hand[8] = (ox - 0.05, oy - 0.27), (ox - 0.035, oy - 0.25)
-    hand[3], hand[4] = (ox - 0.07, oy - 0.20), (ox - 0.04, oy - 0.245)
+    hand[6] = (ox - 0.075, oy - 0.37)  # index bent over at the tip, reaching to the thumb
+    hand[7], hand[8] = (ox - 0.05, oy - 0.33), (ox - 0.035, oy - 0.33)
+    hand[3], hand[4] = (ox - 0.07, oy - 0.26), (ox - 0.04, oy - 0.325)
     return hand
 
 

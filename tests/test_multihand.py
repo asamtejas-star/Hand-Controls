@@ -293,3 +293,36 @@ def test_pick_face_box_follows_the_tracked_face():
     assert pick_face_box([(380, 225, 198, 198)], face, 200) == (380, 225, 198, 198)  # face moved a bit
     hand_px = [(700 + 9 * (i % 5), 260 + 8 * (i // 5)) for i in range(21)]  # a hand inside `hand`
     assert pick_face_box([face, hand], None, None, hands_px=[hand_px]) == face  # the box round a hand isn't a face
+
+
+def _replay_timed(name):
+    """Like _replay_with_face_check, but with the time of each event."""
+    from collections import deque
+    from handvolume.tracker import hand_touching_head
+    widths, m, got = deque(maxlen=90), MultiHand(), []
+    for r in json.loads((DATA / f"{name}.json").read_text()):
+        if r["face"]:
+            widths.append(r["face"][2])
+        hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
+                 for h in r["hands"]]
+        fw = sorted(widths)[len(widths) // 4] if widths else None
+        on_face = [bool(r["face"]) and hand_touching_head(r["face"], fw, h.pixels) for h in hands]
+        got += [(r["t"], e) for e in m.update(hands, on_face, r["t"])]
+    return got
+
+
+def test_new_camera_angle_clip():
+    # 2026-11-30: camera further back, hands beside the face. Flicks with each hand,
+    # pinches, then fist / pinch / fist, open, fist (mute, unmute).
+    got = _replay_timed("new_angle_clip")
+    N, P = EventType.NEXT_TRACK, EventType.PREV_TRACK
+    # a flick blurred the hand to a quarter of its size for a frame (4.5 s), and a wrist
+    # flick passed in front of the face on its way (11.0 s): both count now
+    assert [e for _, e in got if e in (N, P)] == [P, N, P, P, P, N, N, P]
+    # a fist rising slowly into place mutes straight away (was 1.7 s late); loosening it
+    # for a moment doesn't mute again, opening the hand in between does
+    mutes = [t for t, e in got if e == EventType.MUTE_TOGGLE]
+    assert len(mutes) == 3 and mutes[0] < 17.6
+    # the thumb lying on the curled index finger of that fist isn't a pinch
+    assert not [t for t, e in got if 17.2 < t < 18.5 and e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)]
+    assert sum(e == EventType.VOLUME_UP for _, e in got) >= 35

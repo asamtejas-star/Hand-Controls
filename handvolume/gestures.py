@@ -103,7 +103,10 @@ class GestureConfig:
     flick_exit_avg_speed: float = 2.5   # ...and at least this fast over the last 0.15 s
     flick_after_face_s: float = 0.2     # a flick starting from the hand touching the face (or this soon after) doesn't count
     face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
-    hold_still_scale: float = 0.25      # fingertips may drift this much (x hand size) during a hold
+    hold_still_scale: float = 0.25      # fingertips may move this much against the palm (x hand size) during a hold
+    hold_rearm_s: float = 0.5           # the same still gesture back within this long (only loosened between) doesn't fire again
+    hold_open_reach: float = 1.3        # ...a fingertip this far from the wrist (x hand size) = the hand opened in between
+    hold_jerk_scale: float = 0.2        # ...and the palm may change speed this much per frame (x hand size)
     knuckles_min: float = 0.25          # how squarely the front of the fist must face the camera for mute
     # swipe / "usher" flick (tuned on recorded video)
     swipe_window_s: float = 0.25        # (was 0.35: only fast swipes count, slower moves are ignored)
@@ -226,12 +229,17 @@ def fingers_together(lm: Sequence[Point], max_gap: float = 1.4) -> bool:
 def classify_pose(lm: Sequence[Point], ratio: float = 1.12, curl_ratio: float = 1.0,
                   point_ratio: float = 0.98, point_dominance: float = 1.15,
                   pinch_touch: float = 0.16, point_pinch: float = 0.30,
-                  ok_touch: float = 0.20) -> Pose:
+                  ok_touch: float = 0.20, pinch_reach: float = 0.5) -> Pose:
     """point_pinch: a hand that looks like it's pointing but has the thumb this close
     (x hand size) to the index fingertip is a pinch seen side-on. With the hand turned
     sideways the tracker spreads the touching tips apart (0.24-0.42 in the user's
-    2026-11-29 clips), while real pointing kept the thumb 0.44+ away."""
-    if _pinch(lm, pinch_touch) or _ok_pinch(lm, ok_touch):
+    2026-11-29 clips), while real pointing kept the thumb 0.44+ away.
+    pinch_reach: in a pinch the index fingertip reaches out to the thumb, at least this
+    far (x hand size) from its knuckle. A fist facing the camera has the thumb lying on
+    the curled index finger, its tip tucked in close: 0.30-0.41 in the user's 2026-11-30
+    new-angle clip, where real pinches were 0.59+."""
+    reaches = _dist(lm[INDEX_TIP], lm[INDEX_MCP]) >= pinch_reach * hand_scale(lm)
+    if reaches and (_pinch(lm, pinch_touch) or _ok_pinch(lm, ok_touch)):
         return Pose.PINCH
     side_pinch = lambda: _dist(lm[THUMB_TIP], lm[INDEX_TIP]) < point_pinch * hand_scale(lm)
     idx = _extended(lm, INDEX_TIP, INDEX_PIP, ratio)
@@ -389,6 +397,8 @@ class GestureRecognizer:
         self._smooth_tip: Optional[Point] = None
         self._hold_start: Optional[float] = None
         self._hold_fired = False
+        self._fired_pose: Optional[Pose] = None  # still gesture that last fired (fist / two fingers)
+        self._fired_seen_t = -1e9                # ...last seen at
         self._palm_hist: Deque[Tuple[float, Point, float, bool, float]] = deque()  # (t, palm centre, scale, on face, roll)
         self._last_swipe_t = -1e9
         self._last_seen_t = -1e9
@@ -399,11 +409,13 @@ class GestureRecognizer:
         self._last_shape_t = -1e9  # last time the hand really made a fist / two fingers / point / pinch
         self._shape_run = 0        # consecutive frames read as one of those
         self._holding_run = 0      # consecutive frames flagged as holding something
-        self._wrist_hist: Deque[Tuple[float, float, float]] = deque()  # (t, wrist x, wrist y)
+        self._wrist_hist: Deque[Tuple[float, float, float, float]] = deque()  # (t, wrist x, wrist y, hand size)
+        self._face_times: Deque[float] = deque()  # recent frames with the hand on the face
         self._rise_t = -1e9        # last time the hand was seen moving up or down
         self._pending_steps = 0
         self._last_point_raw_t = -1e9
         self._hold_anchor: Optional[Tuple[Point, Point]] = None
+        self._hold_palms: Deque[Point] = deque(maxlen=2)  # last palm centres, to spot shaking
         self._pinch_anchor: Optional[float] = None
         self._pinch_speed_hist: Deque[Tuple[float, float]] = deque()  # (t, pinch height) for its speed
         self._dial_on = False
@@ -475,6 +487,9 @@ class GestureRecognizer:
         # So once on the face, still gestures stay ignored until it's clearly left.
         if on_face:
             self._last_on_face_t = t
+            self._face_times.append(t)
+        while self._face_times and t - self._face_times[0] > 1.0:
+            self._face_times.popleft()
         ignore_still = on_face or holding or t - self._last_on_face_t <= cfg.face_linger_s
         # Fast circling blurs the finger so it can look curled (read as a fist) for
         # several frames. While pointing, ride through such frames for a moment
@@ -484,13 +499,24 @@ class GestureRecognizer:
         pose = self._stable_pose(Pose.POINT if sticky else raw_pose)
         scale = hand_scale(lm)
 
+        if self._fired_pose is not None and raw_pose != self._fired_pose and max(
+                _dist(lm[WRIST], lm[i]) for i in (INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP)) >= cfg.hold_open_reach * scale:
+            self._fired_pose = None  # hand opened up (loosened fists: 1.03-1.11, opened 1.25-1.51)
         if pose != prev_pose:
             # Rotation progress is deliberately kept: a brief misread of the
             # pointing finger shouldn't throw away a half-drawn circle. The
             # rotation tracker forgets it on its own after a short idle time.
             self._hold_start = None
-            self._hold_fired = False
+            # A fist (or two fingers) that loosens for a moment and closes again is the same
+            # gesture, not a second one (2026-11-30 new-angle clip: a fist relaxed for 0.4 s
+            # mid-hold and muted twice). Only a short loosening with no other gesture; opening
+            # the hand in between (fingers reaching out) makes the next fist a new one.
+            if pose not in (Pose.OTHER, self._fired_pose):
+                self._fired_pose = None
+            self._hold_fired = pose == self._fired_pose and t - self._fired_seen_t <= cfg.hold_rearm_s
             self._pending_steps = 0  # don't let queued steps leak into a different gesture
+        if self._hold_fired and pose == self._fired_pose:
+            self._fired_seen_t = t
 
         # smoothed fingertip
         tip = lm[INDEX_TIP]
@@ -579,10 +605,19 @@ class GestureRecognizer:
 
         elif pose in (Pose.FIST, Pose.PEACE):
             # Hold must be still: fingertips moving around (itching, scratching)
-            # keep restarting the timer, so it never completes.
-            tips = (lm[INDEX_TIP], lm[MIDDLE_TIP])
-            if self._hold_start is not None and self._hold_anchor is not None and max(
-                    _dist(a, b) for a, b in zip(tips, self._hold_anchor)) > cfg.hold_still_scale * scale:
+            # keep restarting the timer, so it never completes. Measured against the palm:
+            # the fingers fidgeting restarts it, the whole hand still drifting into place
+            # (arm raised, nothing to rest on) doesn't (2026-11-30 new-angle clip: a fist
+            # rising slowly took 1.7 s to mute). Shaking or scratching does: the palm
+            # jerking back and forth (that clip's fists: at most 0.10 hand size per frame^2).
+            pc = palm_center(lm)
+            tips = tuple((p[0] - pc[0], p[1] - pc[1]) for p in (lm[INDEX_TIP], lm[MIDDLE_TIP]))
+            pp = self._hold_palms
+            jerk = len(pp) == 2 and _dist((pc[0] - 2 * pp[1][0] + pp[0][0], pc[1] - 2 * pp[1][1] + pp[0][1]),
+                                          (0.0, 0.0)) > cfg.hold_jerk_scale * scale
+            pp.append(pc)
+            if self._hold_start is not None and self._hold_anchor is not None and (jerk or max(
+                    _dist(a, b) for a, b in zip(tips, self._hold_anchor)) > cfg.hold_still_scale * scale):
                 if not self._hold_fired:
                     self._hold_start = None
             if self._hold_start is None:
@@ -591,6 +626,7 @@ class GestureRecognizer:
             hold_progress = min(1.0, (t - self._hold_start) / cfg.hold_s)
             if hold_progress >= 1.0 and not self._hold_fired:
                 self._hold_fired = True
+                self._fired_pose, self._fired_seen_t = pose, t
                 events.append(EventType.MUTE_TOGGLE if pose == Pose.FIST else EventType.PLAY_PAUSE)
 
         if pose != Pose.POINT or on_face:
@@ -602,7 +638,7 @@ class GestureRecognizer:
         # "Usher" flick: open hand moves quickly sideways. Uses the raw (undebounced)
         # pose so it reacts on the first frames after a blur dropout.
         wh = self._wrist_hist
-        wh.append((t, lm[0][0], lm[0][1]))
+        wh.append((t, lm[0][0], lm[0][1], scale))
         while wh and t - wh[0][0] > cfg.flick_rise_window_s:
             wh.popleft()
         if self._holding_run >= cfg.holding_frames:
@@ -633,8 +669,13 @@ class GestureRecognizer:
             return False
         cfg = self.cfg
         t = self._wrist_hist[-1][0]
-        xs = [x for _, x, _ in self._wrist_hist]
-        ys = [y for _, _, y in self._wrist_hist]
+        xs = [h[1] for h in self._wrist_hist]
+        ys = [h[2] for h in self._wrist_hist]
+        # measured in the hand's usual size over the window, not this frame's: a flick
+        # blurs the hand and it can read a quarter of its size for a frame, which made a
+        # small dip look like a big drop (2026-11-30 new-angle clip, 4.5 s)
+        sizes = sorted(h[3] for h in self._wrist_hist)
+        scale = max(scale, sizes[len(sizes) // 2])
         up_down = (max(ys) - min(ys)) / max(scale, 1e-6)
         sideways = (max(xs) - min(xs)) / max(scale, 1e-6)
         # a big sideways usher can dip a little too; only mostly-vertical travel counts
@@ -682,7 +723,7 @@ class GestureRecognizer:
         # A movement that starts from the hand touching the face is the hand being taken
         # away (after coughing into it, resting the chin on it, ...), not a flick. A flick
         # started with the hand held up in front of the face isn't touching it, so works.
-        left_face = lambda start_t: self._last_on_face_t >= start_t - cfg.flick_after_face_s
+        left_face = self._started_on_face
         for start, direction in ((lo, 1), (hi, -1)):
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
@@ -736,9 +777,16 @@ class GestureRecognizer:
         last = (c[1][0] - b[1][0]) / (c[0] - b[0]) / s
         if abs(last) < cfg.flick_exit_speed or abs(vx) < cfg.flick_exit_avg_speed                 or abs(vy) > 0.5 * abs(vx) or (last > 0) != (vx > 0):
             return []
-        if self._last_on_face_t >= a[0] - cfg.flick_after_face_s:
+        if self._started_on_face(a[0]):
             return []
         return self._skip(1 if vx > 0 else -1, t)
+
+    def _started_on_face(self, start_t: float) -> bool:
+        """The hand was touching the face when a movement started (or just before).
+        Touching it only later in the movement doesn't count: a flick can pass in front
+        of the face on its way (2026-11-30 new-angle clip, 10.9 s)."""
+        lo = start_t - self.cfg.flick_after_face_s
+        return any(lo <= ft <= start_t + 1e-6 for ft in self._face_times)
 
     def _skip(self, direction: int, t: float) -> List[EventType]:
         """direction: +1 = moving right / turning clockwise on screen (next), -1 = left /

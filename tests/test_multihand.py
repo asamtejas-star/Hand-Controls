@@ -351,3 +351,10 @@ def test_two_fingers_resting_on_the_cheek_dont_play_pause():
     # hand to the camera. Paused the music twice. Two fingers now follow the fist's
     # rule: only shown palm first.
     assert _replay_with_face_check("two_fingers_on_cheek_clip") == []
+
+
+def test_hand_on_the_other_shoulder_with_the_head_turned_does_nothing():
+    # 2026-12-01: thumb and index at the shoulder with the head turned the other way,
+    # so the shoulder sits far out from the face box. The volume went up 4 times as
+    # the hand moved up the shoulder toward the neck.
+    assert _replay_with_face_check("shoulder_head_turned_clip") == []

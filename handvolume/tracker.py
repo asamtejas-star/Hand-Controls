@@ -1,6 +1,7 @@
 """Hand landmark detection using the MediaPipe Tasks HandLandmarker."""
 from __future__ import annotations
 
+import math
 import os
 import sys
 import urllib.request
@@ -190,7 +191,15 @@ def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -
     x, y, w, h = box
     tx, ty = (pixels[4][0] + pixels[8][0]) / 2, (pixels[4][1] + pixels[8][1]) / 2
     u, v = (tx - (x + w / 2)) / w, (ty - y) / h
-    return v >= 0.85 and 0.7 <= abs(u) <= 1.6 and (pixels[0][1] - y) / h >= 1.5
+    wv = (pixels[0][1] - y) / h
+    if v >= 0.85 and 0.7 <= abs(u) <= 1.6 and wv >= 1.5:
+        return True
+    # head turned away from that shoulder: the face box moves off, so the shoulder sits
+    # further out to the side and higher against the face (2026-12-01 clip: 1.6-1.8 face
+    # widths out, fingers 0.6-0.9 down, wrist 1.36). No real pinch in the clips sits there.
+    # Only with the thumb and index together: an open hand there is starting a flick.
+    gap = math.dist(pixels[4], pixels[8]) / max(math.dist(pixels[0], pixels[9]), 1.0)
+    return v >= 0.55 and 1.4 <= abs(u) <= 2.4 and wv >= 1.25 and gap < 0.5
 
 
 def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:

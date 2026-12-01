@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import sys
+import time
 from typing import List, Optional, Tuple
 
 
@@ -72,6 +73,7 @@ class VolumeBackend:
 class WindowsVolume(VolumeBackend):
     name = "windows"
 
+    DEFAULT_CHECK_S = 0.25  # how often to look for a new Windows default device
     VK_MEDIA_NEXT_TRACK = 0xB0
     VK_MEDIA_PREV_TRACK = 0xB1
     VK_MEDIA_PLAY_PAUSE = 0xB3
@@ -85,6 +87,10 @@ class WindowsVolume(VolumeBackend):
         self._user32 = ctypes.windll.user32
         self._ep = None
         self._dev_name = "Windows default"
+        self._enum = None
+        self._default_seen: Optional[str] = None
+        self._default_checked = -1e9
+        self._using_default = True  # False while a chosen (plugged-in) device is in use
         self.device_id = device_id
         self._endpoint()  # fail fast if no audio device
 
@@ -117,15 +123,44 @@ class WindowsVolume(VolumeBackend):
                 if dev is not None and dev.GetState() == 1:  # active
                     d = AudioUtilities.CreateDevice(dev)
                     self._dev_name = d.FriendlyName or "Chosen device"
+                    self._using_default = False
                     return d
             except Exception:
                 pass
+        self._using_default = True
         d = AudioUtilities.GetSpeakers()
         name = getattr(d, "FriendlyName", None) or "speakers"
         self._dev_name = f"Windows default ({name})" if not self.device_id else f"{name} (chosen device not found)"
         return d
 
+    def _default_id(self) -> Optional[str]:
+        """Id of Windows' current default playback device (None if it can't be read)."""
+        try:
+            if self._enum is None:
+                from pycaw.pycaw import AudioUtilities
+                self._enum = AudioUtilities.GetDeviceEnumerator()
+            RENDER, MULTIMEDIA = 0, 1  # the same device GetSpeakers() picks
+            return self._enum.GetDefaultAudioEndpoint(RENDER, MULTIMEDIA).GetId()
+        except Exception:
+            self._enum = None
+            return None
+
+    def _follow_default(self) -> None:
+        """When the Windows default is in use and you switch it (sound settings, the
+        taskbar speaker menu), drop the old handle so the next call uses the new one.
+        Checked a few times a second: a cheap lookup, and the volume is read every frame."""
+        now = time.monotonic()
+        if now - self._default_checked < self.DEFAULT_CHECK_S:
+            return
+        self._default_checked = now
+        current = self._default_id()
+        if current is not None and current != self._default_seen:
+            if self._default_seen is not None and self._using_default:
+                self._ep = None  # default changed: re-resolve on this call
+            self._default_seen = current
+
     def _endpoint(self):
+        self._follow_default()
         if self._ep is None:
             dev = self._device()
             ep = getattr(dev, "EndpointVolume", None)

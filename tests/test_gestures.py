@@ -187,9 +187,13 @@ def test_side_on_fist_ignored_either_hand():
         assert run_handed([edge_on(mirror_x(make_hand(set())))] * FPS * 2, hand) == []
 
 
-def test_other_gestures_work_regardless_of_hand_side():
+def test_two_fingers_need_the_palm_to_the_camera_like_the_fist():
+    # (user, 2026-12-01: two fingers resting along the cheek showed their back and
+    # paused the music; make them follow the fist's rules)
     assert run_handed([make_hand({"i", "m"})] * FPS, "Right") == [EventType.PLAY_PAUSE]
-    assert run_handed([mirror_x(make_hand({"i", "m"}))] * FPS, "Right") == [EventType.PLAY_PAUSE]
+    assert run_handed([mirror_x(make_hand({"i", "m"}))] * FPS * 2, "Right") == []
+    assert run_handed([mirror_x(make_hand({"i", "m"}))] * FPS, "Left") == [EventType.PLAY_PAUSE]
+    assert run_handed([make_hand({"i", "m"})] * FPS * 2, "Left") == []
 
 
 # --- usher flick, tuned on recorded video --------------------------------------
@@ -327,11 +331,11 @@ def test_at_most_one_step_per_frame():
         assert len(rec.update(lm, i / FPS)) <= 1
 
 
-def test_play_pause_any_orientation_either_hand():
+def test_two_fingers_side_on_ignored_like_the_fist():
     v = make_hand({"i", "m"})
     for hand in ("Right", "Left"):
-        for shape in (v, mirror_x(v), edge_on(v), edge_on(mirror_x(v))):
-            assert run_handed([shape] * FPS, hand) == [EventType.PLAY_PAUSE]
+        for shape in (edge_on(v), edge_on(mirror_x(v))):
+            assert run_handed([shape] * FPS * 2, hand) == []
 
 
 # --- two fingers together ----------------------------------------------------------
@@ -354,7 +358,7 @@ def test_two_fingers_together_is_play_pause_pose():
 
 def test_two_fingers_together_play_pause():
     assert run(GestureRecognizer(), [make_two_together(middle_bent=True)] * FPS) == [EventType.PLAY_PAUSE]
-    assert run_handed([mirror_x(make_two_together())] * FPS, "Right") == [EventType.PLAY_PAUSE]
+    assert run_handed([make_two_together()] * FPS, "Right") == [EventType.PLAY_PAUSE]
 
 
 def make_v(ox=0.8, oy=0.7):

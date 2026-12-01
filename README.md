@@ -9,7 +9,7 @@ Control your PC's volume with hand gestures in front of the webcam.
 | **Pinch** your thumb and index fingertips together (really touching: press them together), then **move your hand up / down**. The other fingers can be curled or straight up like an OK sign | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
 | Open palm, **usher it to the right / left** (a quick sideways flick, like waving someone past), **or flick it round at the wrist** (clockwise / counter-clockwise, about 45° or more in a split second) | Next / previous track |
 | **Fist with its front (curled fingers) toward the camera**, hold for about 0.2 s | Mute / unmute. A fist turned sideways, like resting your chin on it, or showing its back, is ignored |
-| **Two fingers up, held together**, hold for about 0.2 s (a V does nothing) | Play / pause |
+| **Two fingers up, held together, palm toward the camera**, hold for about 0.2 s (a V does nothing) | Play / pause. Like the fist, two fingers turned sideways or showing their back (resting along your cheek, say) are ignored |
 
 Turning the volume up also unmutes.
 

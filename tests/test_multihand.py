@@ -344,3 +344,10 @@ def test_pinching_at_the_shoulder_does_nothing():
     # changed the volume 5 times. A pinch held up there for the volume is out toward
     # the camera, so it looks bigger next to the face (new_angle_clip, 14.4-16.8 s).
     assert _replay_with_face_check("shoulder_clip") == []
+
+
+def test_two_fingers_resting_on_the_cheek_dont_play_pause():
+    # 2026-12-01: index and middle finger resting along the cheek and jaw, back of the
+    # hand to the camera. Paused the music twice. Two fingers now follow the fist's
+    # rule: only shown palm first.
+    assert _replay_with_face_check("two_fingers_on_cheek_clip") == []

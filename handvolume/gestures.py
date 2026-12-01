@@ -607,8 +607,10 @@ class GestureRecognizer:
                     self._pinch_anchor += step
             self._emit_pending(events)
 
-        elif pose == Pose.FIST and knuckles is False:
-            # fist turned sideways or showing its back (e.g. resting chin on it): ignore
+        elif pose in (Pose.FIST, Pose.PEACE) and knuckles is False:
+            # fist turned sideways or showing its back (e.g. resting chin on it): ignore.
+            # Same for two fingers: shown to the camera palm first (0.56-0.59 in the user's
+            # clips); resting along the cheek they show their back (-0.60/-0.69, 2026-12-01)
             self._hold_start = None
 
         elif pose == Pose.POINT and cfg.circle_volume:

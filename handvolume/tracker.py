@@ -178,29 +178,35 @@ def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: Li
         return True
     if ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels):
         return True
-    if ratio < shoulder_ratio and on_shoulder(box, pixels):
+    if ratio < shoulder_ratio and on_shoulder(box, pixels, ratio):
         return True
     if ratio < in_front_ratio and resting_on_lower_face(box, pixels, side=0.25, top_min=0.7):
         return True
     return ratio < 1.0 and resting_on_lower_face(box, pixels)
 
 
-def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:
+def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
+                ratio: float = 0.7, ratio_min: float = 0.63) -> bool:
     """Thumb and index at the shoulder: beside the face, chin level or below, with the
     wrist hanging well below them. Used with the size test: on the shoulder the hand is
     at the body's distance (0.55-0.77 x face width, 2026-12-01 clip), while a pinch held
-    up there for the volume is out toward the camera (0.83-0.95)."""
+    up there for the volume is out toward the camera (0.83-0.95).
+    ratio: hand / face size. A pinch held low out to the side, arm stretched sideways and
+    back, is further from the camera than the shoulder: 0.53-0.56 (2026-12-01 21:13 clip)
+    against 0.70-0.77 for the pinch on the shoulder, so thumb and index together need
+    ratio_min. An open hand there still counts at any size: a hand holding a phone low
+    and swinging out as you shift in the chair isn't a flick (2026-12-01 17:54 clip, 0.4)."""
     x, y, w, h = box
     tx, ty = (pixels[4][0] + pixels[8][0]) / 2, (pixels[4][1] + pixels[8][1]) / 2
     u, v = (tx - (x + w / 2)) / w, (ty - y) / h
     wv = (pixels[0][1] - y) / h
-    if v >= 0.85 and 0.7 <= abs(u) <= 1.6 and wv >= 1.5:
+    gap = math.dist(pixels[4], pixels[8]) / max(math.dist(pixels[0], pixels[9]), 1.0)
+    if v >= 0.85 and 0.7 <= abs(u) <= 1.6 and wv >= 1.5 and (ratio >= ratio_min or gap >= 0.5):
         return True
     # head turned away from that shoulder: the face box moves off, so the shoulder sits
     # further out to the side and higher against the face (2026-12-01 clip: 1.6-1.8 face
     # widths out, fingers 0.6-0.9 down, wrist 1.36). No real pinch in the clips sits there.
     # Only with the thumb and index together: an open hand there is starting a flick.
-    gap = math.dist(pixels[4], pixels[8]) / max(math.dist(pixels[0], pixels[9]), 1.0)
     return v >= 0.55 and 1.4 <= abs(u) <= 2.4 and wv >= 1.25 and gap < 0.5
 
 

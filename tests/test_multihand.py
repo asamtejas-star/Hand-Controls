@@ -367,3 +367,14 @@ def test_hand_fidgeting_under_the_jaw_with_the_head_turned_does_nothing():
     # the face box; thumb and index touching for a moment raised the volume once
     got = _replay_timed("hand_under_jaw_clip")
     assert [e for _, e in got if e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)] == []
+
+
+def test_pinch_held_low_out_to_the_side_isnt_the_shoulder():
+    # 2026-12-01: pinching down, up, down with the arm out to the side, hand dropping to
+    # shoulder height but well away from it. The bottom of each sweep counted as resting
+    # on the shoulder and was ignored (11 steps down, 6 up). The hand is further from
+    # the camera than one on the shoulder: it looks smaller next to the face.
+    got = _replay_timed("low_side_pinch_clip")
+    ups = sum(e == EventType.VOLUME_UP for _, e in got)
+    downs = sum(e == EventType.VOLUME_DOWN for _, e in got)
+    assert downs >= 17 and ups >= 8

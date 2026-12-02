@@ -3,7 +3,9 @@
 import json
 from pathlib import Path
 
-from handvolume.gestures import EventType, GestureRecognizer
+from handvolume.gestures import EventType, GestureConfig, GestureRecognizer
+
+MUTE_ON = GestureConfig(fist_mute=True)
 from handvolume.multihand import MultiHand
 from handvolume.tracker import HandObservation
 
@@ -20,7 +22,7 @@ def obs(points, handed="unknown"):
 
 def run_two(frames_a, frames_b, start_b=0):
     """Hand A on the left of the picture, hand B on the right (B appears at frame start_b)."""
-    m = MultiHand()
+    m = MultiHand(MUTE_ON)
     events = []
     for i in range(max(len(frames_a), start_b + len(frames_b))):
         hands = []
@@ -101,7 +103,7 @@ def test_mute_still_works_once_the_volume_hand_is_gone():
 def _replay(name, use_multi):
     old = name.startswith("usher") or name in ("circling_clip", "claw_clip")
     swap = {"Left": "Right", "Right": "Left"}
-    m, rec, out = MultiHand(), GestureRecognizer(), []
+    m, rec, out = MultiHand(MUTE_ON), GestureRecognizer(MUTE_ON), []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         lm = [tuple(p) for p in r["lm"]] if r.get("lm") else None
         hand = (swap.get(r.get("hand")) if old else r.get("hand")) if lm else None
@@ -125,7 +127,7 @@ def test_side_on_pinch_changes_the_volume():
     # 2026-11-29 clip: pinch held with the hand turned sideways, moved up and down.
     # It was read as pointing the whole time and the volume never changed.
     rows = json.loads((DATA / "side_pinch_clip.json").read_text())
-    m, got = MultiHand(), []
+    m, got = MultiHand(MUTE_ON), []
     for r in rows:
         hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
                  for h in r["hands"]]
@@ -139,7 +141,7 @@ def test_ok_sign_pinch_changes_the_volume_smoothly():
     # up, held then moved up and down. The tracker put the tips right on the edge of
     # the touch limit, so the pinch kept dropping out.
     rows = json.loads((DATA / "ok_sign_clip.json").read_text())
-    m, got, pinch_frames = MultiHand(), [], 0
+    m, got, pinch_frames = MultiHand(MUTE_ON), [], 0
     for r in rows:
         hands = [HandObservation([tuple(p) for p in h["px"]], [tuple(p) for p in h["lm"]], h["hand"], 1.0)
                  for h in r["hands"]]
@@ -152,7 +154,7 @@ def test_ok_sign_pinch_changes_the_volume_smoothly():
 
 
 def test_two_fingers_work_once_the_hand_has_left_the_face():
-    rec, got = GestureRecognizer(), []
+    rec, got = GestureRecognizer(MUTE_ON), []
     two = make_two_together()
     for i in range(FPS):
         got += rec.update(two, i / FPS, None, True)
@@ -166,7 +168,7 @@ def _replay_with_face_check(name):
     (the face width is a low percentile of recent face boxes, as in FaceGuard)."""
     from collections import deque
     from handvolume.tracker import hand_touching_head
-    widths, m, got = deque(maxlen=90), MultiHand(), []
+    widths, m, got = deque(maxlen=90), MultiHand(MUTE_ON), []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if r["face"]:
             widths.append(r["face"][2])
@@ -196,7 +198,7 @@ def test_dropping_the_hand_out_of_a_pinch_doesnt_turn_the_volume_down():
     # the last. Each drop turned the volume down 3-4 steps as the fingers came apart.
     from collections import deque
     from handvolume.tracker import hand_touching_head
-    widths, m, steps = deque(maxlen=90), MultiHand(), []
+    widths, m, steps = deque(maxlen=90), MultiHand(MUTE_ON), []
     for r in json.loads((DATA / "pinch_beside_face_clip.json").read_text()):
         if r["face"]:
             widths.append(r["face"][2])
@@ -301,7 +303,7 @@ def _replay_timed(name):
     """Like _replay_with_face_check, but with the time of each event."""
     from collections import deque
     from handvolume.tracker import hand_touching_head
-    widths, m, got = deque(maxlen=90), MultiHand(), []
+    widths, m, got = deque(maxlen=90), MultiHand(MUTE_ON), []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if r["face"]:
             widths.append(r["face"][2])

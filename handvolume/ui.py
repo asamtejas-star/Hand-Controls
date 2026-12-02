@@ -57,7 +57,8 @@ def _font(size: int, bold: bool = False):
 
 
 class Overlay:
-    def __init__(self) -> None:
+    def __init__(self, fist_mute: bool = True) -> None:
+        self.fist_mute = fist_mute  # False: a fist does nothing, so no "hold to mute" hint
         self._toast = ""
         self._toast_start = 0.0
         self._toast_until = 0.0
@@ -252,6 +253,8 @@ class Overlay:
             self._rec(d, fps_x0, recording)
         self._volume(d, w, h, volume, muted)
         hint = self._hint_for(state) if enabled else "Gestures are paused"
+        if enabled and state.pose == Pose.FIST and not self.fist_mute:
+            hint = ""
         if hint:
             self._hint(d, w, h, hint)
         self._draw_toast(d, w)

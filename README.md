@@ -8,24 +8,23 @@ Control your PC's volume with hand gestures in front of the webcam.
 |---|---|
 | **Pinch** your thumb and index fingertips together (really touching: press them together), then **move your hand up / down**. The other fingers can be curled or straight up like an OK sign | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
 | Open palm, **usher it to the right / left** (a quick sideways flick, like waving someone past), **or flick it round at the wrist** (clockwise / counter-clockwise, about 45° or more in a split second) | Next / previous track |
-| **Fist with its front (curled fingers) toward the camera**, hold for about 0.2 s | Mute / unmute. A fist turned sideways, like resting your chin on it, or showing its back, is ignored |
-| **Two fingers up, held together, palm toward the camera**, hold for about 0.2 s (a V does nothing) | Play / pause. Like the fist, two fingers turned sideways or showing their back (resting along your cheek, say) are ignored |
+| **Two fingers up, held together, palm toward the camera**, hold for about 0.2 s (a V does nothing) | Play / pause. Two fingers turned sideways or showing their back (resting along your cheek, say) are ignored |
 
-Turning the volume up also unmutes.
+A fist does nothing: the mute gesture is switched off (see the end of this page). Turning the volume up still unmutes if Windows is muted.
 
-Mute and play/pause need the hand held still for the moment, so itching or fidgeting doesn't trigger them.
+Play/pause needs the hand held still for the moment, so itching or fidgeting doesn't trigger them.
 
 Holding your hand up *in front of* your face is fine: everything works. The app tells the difference by size. A hand held out toward the camera looks bigger next to your face than one actually touching it. The top bar shows this as "hand/face": below 0.75 counts as touching.
 
-When your hand is touching your head (face, chin, cheek, temples, hair) or resting on your shoulder, the fist, two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts with your hand off your face, so scratching your face or taking your hand away from it (after coughing into it, say) won't skip songs. An usher that starts with your hand held up in front of your face still works.
+When your hand is touching your head (face, chin, cheek, temples, hair) or resting on your shoulder, the two-finger and pointing gestures are ignored, and the hand is drawn greyed out. A flick only counts if it starts with your hand off your face, so scratching your face or taking your hand away from it (after coughing into it, say) won't skip songs. An usher that starts with your hand held up in front of your face still works.
 
-A hand that's busy with something (scrolling a phone, say) doesn't mute or play/pause. Fingers working at a phone keep shifting shape many times a second, and a fist or two fingers formed straight out of that is ignored and drawn greyed out; hold the gesture again once the hand has settled. A fist needs the fingertips folded right back, so a hand wrapped round a cup or phone doesn't read as one.
+A hand that's busy with something (scrolling a phone, say) doesn't play/pause. Fingers working at a phone keep shifting shape many times a second, and two fingers formed straight out of that are ignored and drawn greyed out; hold the gesture again once the hand has settled.
 
 Every action pops up at the bottom of the screen, like Windows' own volume flyout, even while the window is hidden in the tray.
 
 Your pointing finger doesn't have to be dead straight. A slight bend is fine, as long as it clearly sticks out further than your other fingers.
 
-**Both hands:** each hand is followed on its own, so the two can do different things at once (pinch the volume with one while flicking tracks with the other, or mute with one and play/pause with the other). If both hands do the *same* thing (both making the two-finger sign, both flicking), it only counts once: the hand that started first wins.
+**Both hands:** each hand is followed on its own, so the two can do different things at once (pinch the volume with one while flicking tracks with the other). If both hands do the *same* thing (both making the two-finger sign, both flicking), it only counts once: the hand that started first wins.
 
 ## Run
 
@@ -78,9 +77,11 @@ The hand model (`models/hand_landmarker.task`) downloads automatically on the fi
 - `handvolume/app.py`: main loop and command-line options
 - `tests/`: gesture tests built from synthetic hand movements, plus replays of hand tracking recorded from your own clips in `tests/data/` (`.venv\Scripts\python -m pytest tests`)
 
-## Other volume gestures (switched off)
+## Switched-off gestures
 
-Three earlier volume gestures are still in the code, switched off in `GestureConfig`, so the pinch is the only volume control:
+**Mute** is still in the code, switched off in `GestureConfig` (`fist_mute`). With it on, holding a fist with its front (curled fingers) toward the camera for about 0.2 s mutes / unmutes; a fist turned sideways (chin resting on it) or showing its back is ignored, and so is one formed while fumbling with a phone or touching your face.
+
+Three earlier volume gestures are still in the code too, switched off the same way, so the pinch is the only volume control:
 
 - `circle_volume`: point and circle clockwise or counter-clockwise. It includes the blur handling tuned on your recorded clip.
 - `claw_dial`: twist a wide claw hand like a knob.

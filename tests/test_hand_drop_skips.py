@@ -3,14 +3,16 @@ it back up must not skip tracks, while real wrist flicks still do."""
 import json
 from pathlib import Path
 
-from handvolume.gestures import EventType, GestureRecognizer
+from handvolume.gestures import EventType, GestureConfig, GestureRecognizer
+
+MUTE_ON = GestureConfig(fist_mute=True)
 
 DATA = Path(__file__).parent / "data"
 NEXT, PREV = EventType.NEXT_TRACK, EventType.PREV_TRACK
 
 
 def track_events(name):
-    rec = GestureRecognizer()
+    rec = GestureRecognizer(MUTE_ON)
     out = []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if "lm" not in r:
@@ -45,7 +47,7 @@ def test_left_hand_flicks_follow_screen_direction():
 def track_events_at(name, keep):
     """Like track_events, but keeping only every `keep`-th frame: a camera running at
     30 / keep fps, as webcams do in a dim room."""
-    rec = GestureRecognizer()
+    rec = GestureRecognizer(MUTE_ON)
     out = []
     for k, r in enumerate(json.loads((DATA / f"{name}.json").read_text())):
         if k % keep:

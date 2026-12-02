@@ -20,6 +20,9 @@ def circling():
 
 FPS = 30
 
+# the fist mute is switched off in the app; the tests keep checking it with it on
+MUTE_ON = GestureConfig(fist_mute=True)
+
 
 def make_hand(extended, ox=0.8, oy=0.7):
     """Synthetic 21-point hand. `extended` = set of fingers {'i','m','r','p'}.
@@ -113,32 +116,32 @@ def test_back_and_forth_does_nothing():
 def test_palm_swipes():
     base = make_hand({"i", "m", "r", "p"}, ox=0.3)
     right = [shift(base, 0.9 * k / 8, 0) for k in range(9)]
-    assert run(GestureRecognizer(), [base] * 5 + right) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), [base] * 5 + right) == [EventType.NEXT_TRACK]
     base = make_hand({"i", "m", "r", "p"}, ox=1.3)
     left = [shift(base, -0.9 * k / 8, 0) for k in range(9)]
-    assert run(GestureRecognizer(), [base] * 5 + left) == [EventType.PREV_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), [base] * 5 + left) == [EventType.PREV_TRACK]
 
 
 def test_slow_palm_drift_is_not_a_swipe():
     base = make_hand({"i", "m", "r", "p"}, ox=0.3)
     frames = [shift(base, 0.6 * k / (FPS * 3), 0) for k in range(FPS * 3)]
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_fist_hold_mutes_once():
     frames = [make_hand(set())] * (FPS * 3)
-    assert run(GestureRecognizer(), frames) == [EventType.MUTE_TOGGLE]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.MUTE_TOGGLE]
 
 
 def test_peace_hold_play_pause():
     frames = [make_hand({"i", "m"})] * (FPS * 2)
-    assert run(GestureRecognizer(), frames) == [EventType.PLAY_PAUSE]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.PLAY_PAUSE]
 
 
 def test_quick_fist_flash_does_nothing():
     # ~0.13 s of fist, e.g. passing through it while changing gestures
     frames = [make_hand({"i", "m", "r", "p"})] * 10 + [make_hand(set())] * 4 + [make_hand({"i", "m", "r", "p"})] * 10
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_hand_lost_resets():
@@ -164,7 +167,7 @@ def edge_on(hand):
 
 
 def run_handed(frames, handedness):
-    rec = GestureRecognizer()
+    rec = GestureRecognizer(MUTE_ON)
     return [e for i, lm in enumerate(frames) for e in rec.update(lm, i / FPS, handedness)]
 
 
@@ -203,7 +206,7 @@ def test_flick_survives_tracking_dropout():
     base = make_hand({"i", "m", "r", "p"}, ox=1.3)
     frames = [base] * 10 + [shift(base, -0.15, 0.01), shift(base, -0.3, 0.02), None, None,
                             shift(base, -0.65, 0.04), shift(base, -0.7, 0.04)] + [shift(base, -0.7, 0.04)] * 10
-    assert run(GestureRecognizer(), frames) == [EventType.PREV_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.PREV_TRACK]
 
 
 def test_flick_after_wind_up_the_other_way():
@@ -211,14 +214,14 @@ def test_flick_after_wind_up_the_other_way():
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     wind = [shift(base, -0.02 * k, 0) for k in range(4)]
     flick = [shift(base, -0.06 + 0.12 * k, 0.01 * k) for k in range(7)]
-    assert run(GestureRecognizer(), [base] * 5 + wind + flick + [flick[-1]] * 10) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), [base] * 5 + wind + flick + [flick[-1]] * 10) == [EventType.NEXT_TRACK]
 
 
 def test_slow_return_after_flick_does_not_trigger_opposite():
     base = make_hand({"i", "m", "r", "p"}, ox=0.6)
     flick = [shift(base, 0.12 * k, 0) for k in range(7)]
     back = [shift(base, 0.72 - 0.35 * k / FPS, 0) for k in range(FPS)]  # slow drift back
-    assert run(GestureRecognizer(), [base] * 5 + flick + back) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), [base] * 5 + flick + back) == [EventType.NEXT_TRACK]
 
 
 # --- relaxed hand must not count as a fist --------------------------------------
@@ -238,7 +241,7 @@ def test_relaxed_hand_is_not_a_fist():
 
 def test_relaxed_hand_does_not_mute():
     assert run_handed([make_relaxed()] * FPS * 2, "Right") == []
-    assert run(GestureRecognizer(), [make_relaxed()] * FPS * 2) == []
+    assert run(GestureRecognizer(MUTE_ON), [make_relaxed()] * FPS * 2) == []
 
 
 def test_partly_closed_hand_does_not_mute():
@@ -251,7 +254,7 @@ def test_partly_closed_hand_does_not_mute():
 # --- hand on face ---------------------------------------------------------------
 
 def run_on_face(frames, on_face=True, handedness="Right", rec=None):
-    rec = rec or GestureRecognizer()
+    rec = rec or GestureRecognizer(MUTE_ON)
     return [e for i, lm in enumerate(frames) for e in rec.update(lm, i / FPS, handedness, on_face)]
 
 
@@ -357,7 +360,7 @@ def test_two_fingers_together_is_play_pause_pose():
 
 
 def test_two_fingers_together_play_pause():
-    assert run(GestureRecognizer(), [make_two_together(middle_bent=True)] * FPS) == [EventType.PLAY_PAUSE]
+    assert run(GestureRecognizer(MUTE_ON), [make_two_together(middle_bent=True)] * FPS) == [EventType.PLAY_PAUSE]
     assert run_handed([make_two_together()] * FPS, "Right") == [EventType.PLAY_PAUSE]
 
 
@@ -372,7 +375,7 @@ def make_v(ox=0.8, oy=0.7):
 def test_v_does_nothing():
     # the user only wants the two fingers held together to play / pause
     assert classify_pose(make_v()) != Pose.PEACE
-    assert run(GestureRecognizer(), [make_v()] * (2 * FPS)) == []
+    assert run(GestureRecognizer(MUTE_ON), [make_v()] * (2 * FPS)) == []
 
 
 def test_pointing_not_mistaken_for_two_fingers():
@@ -392,7 +395,7 @@ def test_hand_taken_away_from_the_face_is_not_a_flick():
     # track. A movement that starts with the hand touching the face doesn't count.
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     flick = [shift(base, 0.12 * k, 0) for k in range(8)]
-    rec = GestureRecognizer()
+    rec = GestureRecognizer(MUTE_ON)
     events = []
     for i, lm in enumerate([base] * 5 + flick):
         events += rec.update(lm, i / FPS, "Right", on_face=i < 9)  # leaves the face partway
@@ -403,7 +406,7 @@ def test_flick_started_in_front_of_the_face_counts():
     # held up in front of the face is not touching it (see touching_head), so it works
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     flick = [shift(base, 0.12 * k, 0) for k in range(8)]
-    rec = GestureRecognizer()
+    rec = GestureRecognizer(MUTE_ON)
     events = []
     for i, lm in enumerate([base] * 5 + flick):
         events += rec.update(lm, i / FPS, "Right", on_face=False)
@@ -415,20 +418,20 @@ def test_flick_started_in_front_of_the_face_counts():
 def test_itching_two_fingers_does_not_play_pause():
     base = make_two_together()
     frames = [shift(base, 0.07 * ((k // 2) % 2), -0.06 * ((k // 2) % 2)) for k in range(FPS * 3)]
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_itching_fist_does_not_mute():
     base = make_hand(set())
     frames = [shift(base, 0.07 * ((k // 2) % 2), 0) for k in range(FPS * 3)]
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_steady_hold_with_tiny_tremor_still_triggers():
     rng = random.Random(5)
     base = make_two_together()
     frames = [shift(base, rng.gauss(0, 0.004), rng.gauss(0, 0.004)) for _ in range(FPS)]
-    assert run(GestureRecognizer(), frames) == [EventType.PLAY_PAUSE]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.PLAY_PAUSE]
 
 
 # --- lowering the hand shouldn't change the volume -------------------------------
@@ -493,28 +496,28 @@ def test_fist_with_thumb_over_fingers_is_not_pinch():
 def test_pinch_move_up_raises_volume():
     base = make_pinch()
     frames = [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)] + [shift(base, 0, -0.2)] * 10
-    ev = run(GestureRecognizer(), frames)
+    ev = run(GestureRecognizer(MUTE_ON), frames)
     assert 8 <= ev.count(EventType.VOLUME_UP) <= 10 and EventType.VOLUME_DOWN not in ev
 
 
 def test_pinch_move_down_lowers_volume():
     base = make_pinch()
     frames = [base] * 5 + [shift(base, 0, 0.2 * k / 20) for k in range(21)] + [shift(base, 0, 0.2)] * 10
-    ev = run(GestureRecognizer(), frames)
+    ev = run(GestureRecognizer(MUTE_ON), frames)
     assert 8 <= ev.count(EventType.VOLUME_DOWN) <= 10 and EventType.VOLUME_UP not in ev
 
 
 def test_pinch_held_still_with_tremor_does_nothing():
     rng = random.Random(2)
     base = make_pinch()
-    assert run(GestureRecognizer(), [shift(base, rng.gauss(0, 0.003), rng.gauss(0, 0.003)) for _ in range(FPS * 3)]) == []
+    assert run(GestureRecognizer(MUTE_ON), [shift(base, rng.gauss(0, 0.003), rng.gauss(0, 0.003)) for _ in range(FPS * 3)]) == []
 
 
 def test_release_pinch_then_drop_hand_does_nothing():
     base = make_pinch()
     released = make_relaxed()
     frames = [base] * 10 + [shift(released, 0, 0.3 * k / 15) for k in range(16)]
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_pinch_on_face_ignored():
@@ -613,7 +616,7 @@ def test_flat_open_hand_tilting_does_not_change_volume():
     """The usher hand (fingers together-ish) tilting must not act as a dial."""
     flat = make_hand({"i", "m", "r", "p"})
     frames = [rotate_about_wrist(flat, 60 * k / 11) for k in range(12)] + [rotate_about_wrist(flat, 60)] * 10
-    ev = run(GestureRecognizer(), frames)
+    ev = run(GestureRecognizer(MUTE_ON), frames)
     assert EventType.VOLUME_UP not in ev and EventType.VOLUME_DOWN not in ev
 
 
@@ -646,7 +649,7 @@ def test_thumb_index_pinch_is_pinch():
 def test_thumb_index_pinch_slides_volume():
     base = make_thumb_index_pinch()
     frames = [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)] + [shift(base, 0, -0.2)] * 10
-    ev = run(GestureRecognizer(), frames)
+    ev = run(GestureRecognizer(MUTE_ON), frames)
     assert ev.count(EventType.VOLUME_UP) >= 8 and EventType.VOLUME_DOWN not in ev
 
 
@@ -710,14 +713,14 @@ def test_pinch_needs_fingers_really_touching():
 def test_pinch_with_gap_does_not_slide_volume():
     base = pinch_with_gap(0.05)
     frames = [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)]
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_wobbly_pinch_stays_pinched():
     """Once pinching, a slight opening (0.2 hand sizes) doesn't let go mid-slide."""
     frames = [pinch_with_gap(0.01)] * 5 + [shift(pinch_with_gap(0.01 if k % 3 else 0.04), 0, -0.2 * k / 20) for k in range(21)]
     frames += [shift(pinch_with_gap(0.01), 0, -0.2)] * 10
-    ev = run(GestureRecognizer(), frames)
+    ev = run(GestureRecognizer(MUTE_ON), frames)
     assert ev.count(EventType.VOLUME_UP) >= 8 and EventType.VOLUME_DOWN not in ev
 
 
@@ -786,11 +789,11 @@ def test_finger_tilt_on_face_ignored():
 
 
 def test_only_pinch_changes_volume_by_default():
-    assert run(GestureRecognizer(), circle_frames(clockwise=True, loops=2)) == []      # circling off
-    assert run(GestureRecognizer(), [finger_at(40)] * (2 * FPS)) == []                 # tilt off
-    assert run(GestureRecognizer(), twist(0, 0, 10) + twist(0, 60, 12)) == []          # claw dial off
+    assert run(GestureRecognizer(MUTE_ON), circle_frames(clockwise=True, loops=2)) == []      # circling off
+    assert run(GestureRecognizer(MUTE_ON), [finger_at(40)] * (2 * FPS)) == []                 # tilt off
+    assert run(GestureRecognizer(MUTE_ON), twist(0, 0, 10) + twist(0, 60, 12)) == []          # claw dial off
     base = make_thumb_index_pinch()
-    ev = run(GestureRecognizer(), [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)] + [shift(base, 0, -0.2)] * 10)
+    ev = run(GestureRecognizer(MUTE_ON), [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)] + [shift(base, 0, -0.2)] * 10)
     assert ev.count(EventType.VOLUME_UP) >= 8                                          # pinch on
 
 
@@ -804,31 +807,36 @@ def open_hand_at(deg):
 
 def test_quick_clockwise_wrist_flick_is_next():
     frames = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 8
-    assert run(GestureRecognizer(), frames) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.NEXT_TRACK]
 
 
 def test_quick_counter_clockwise_wrist_flick_is_previous():
     frames = [open_hand_at(10)] * 15 + [open_hand_at(10 - 25 * k) for k in range(1, 4)] + [open_hand_at(-65)] * 8
-    assert run(GestureRecognizer(), frames) == [EventType.PREV_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.PREV_TRACK]
 
 
 def test_medium_speed_turn_is_not_a_flick():
     # 60 deg in 0.2 s (300 deg/s): a twist, not a flick (the user's flicks are 555+ deg/s)
     frames = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 10 * k) for k in range(1, 7)] + [open_hand_at(30)] * 8
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_slow_wrist_turn_is_not_a_flick():
     frames = [open_hand_at(-30 + 60 * k / 14) for k in range(15)] + [open_hand_at(30)] * 8   # 60 deg in 0.5 s
-    assert run(GestureRecognizer(), frames) == []
+    assert run(GestureRecognizer(MUTE_ON), frames) == []
 
 
 def test_one_flick_skips_only_once():
     """A flick that both turns and moves sideways must not skip twice."""
     frames = [open_hand_at(-30)] * 8 + [shift(open_hand_at(-30 + 20 * k), 0.12 * k, 0) for k in range(1, 6)] + [shift(open_hand_at(70), 0.6, 0)] * 10
-    assert run(GestureRecognizer(), frames) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.NEXT_TRACK]
 
 
 def test_wrist_flick_over_face_ignored():
     frames = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 8
     assert run_on_face(frames) == []
+
+
+def test_fist_mute_is_switched_off_by_default():
+    assert run(GestureRecognizer(), [make_hand(set())] * (FPS * 3)) == []
+    assert run(GestureRecognizer(), [make_hand({"i", "m"})] * (FPS * 2)) == [EventType.PLAY_PAUSE]

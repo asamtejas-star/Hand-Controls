@@ -86,6 +86,7 @@ class GestureConfig:
     circle_volume: bool = False         # pointing finger drawing circles (switched off: pinch only)
     claw_dial: bool = False             # wide-claw dial (switched off)
     finger_tilt: bool = False           # straight finger tilted right/left, held (switched off)
+    fist_mute: bool = False             # hold a fist to mute / unmute (switched off 2026-12-01)
     # finger tilt settings (only used when finger_tilt is on)
     tilt_deadzone_deg: float = 15.0     # within this of straight up nothing happens
     tilt_full_deg: float = 45.0         # at/after this tilt the volume changes at full speed
@@ -606,6 +607,9 @@ class GestureRecognizer:
                     self._pending_steps -= 1
                     self._pinch_anchor += step
             self._emit_pending(events)
+
+        elif pose == Pose.FIST and not cfg.fist_mute:
+            self._hold_start = None  # mute switched off: a fist does nothing
 
         elif pose in (Pose.FIST, Pose.PEACE) and knuckles is False:
             # fist turned sideways or showing its back (e.g. resting chin on it): ignore.

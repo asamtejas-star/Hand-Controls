@@ -92,7 +92,7 @@ def main(argv=None) -> int:
     devices_t = time.monotonic()
     tracker = HandTracker()
     face = FaceGuard()
-    overlay = Overlay()
+    overlay = Overlay(fist_mute=cfg.fist_mute)
     osd = OSD()
     step = args.step / 100.0
 

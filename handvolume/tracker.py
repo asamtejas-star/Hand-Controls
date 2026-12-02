@@ -180,6 +180,8 @@ def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: Li
         return True
     if ratio < shoulder_ratio and on_shoulder(box, pixels):
         return True
+    if ratio < in_front_ratio and resting_on_lower_face(box, pixels, side=0.25, top_min=0.7):
+        return True
     return ratio < 1.0 and resting_on_lower_face(box, pixels)
 
 
@@ -202,16 +204,22 @@ def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -
     return v >= 0.55 and 1.4 <= abs(u) <= 2.4 and wv >= 1.25 and gap < 0.5
 
 
-def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]]) -> bool:
+def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
+                          side: float = 0.0, top_min: float = 0.5) -> bool:
     """Hand coming up from below onto the mouth or chin: the wrist below the chin and
     the highest fingertip at mouth/chin level, within the face's width. The size test
     can't tell this from a hand held out in front: with the head turned the face looks
     smaller and the hand measured 0.77-0.92 (2026-11-30 clip). A gesture shown to the
-    camera points up, past the mouth."""
+    camera points up, past the mouth.
+    side: how far past the face box's sides (in face widths) still counts. With the head
+    turned in profile, a hand fidgeting under the jaw sits just behind the face box
+    (fingertips 0.07-0.15 past it while it read as a pinch, 2026-12-01 clip, at chin
+    level: 0.75-0.9 down). Only used for a hand at the face's distance, with top_min 0.7:
+    real pinches held beside the face sit further out (0.27+) and higher (2026-11-30)."""
     x, y, w, h = box
     top = min((4, 8, 12, 16, 20), key=lambda i: pixels[i][1])
     tu, tv = (pixels[top][0] - x) / w, (pixels[top][1] - y) / h
-    return (pixels[0][1] - y) / h > 1.2 and 0.5 <= tv <= 1.15 and -0.1 <= tu <= 1.1
+    return (pixels[0][1] - y) / h > 1.2 and top_min <= tv <= 1.15 and -0.1 - side <= tu <= 1.1 + side
 
 
 def box_is_a_hand(box, hands_px, min_inside: float = 0.7) -> bool:

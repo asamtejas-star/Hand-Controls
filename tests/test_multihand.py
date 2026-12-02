@@ -360,3 +360,10 @@ def test_hand_on_the_other_shoulder_with_the_head_turned_does_nothing():
     # so the shoulder sits far out from the face box. The volume went up 4 times as
     # the hand moved up the shoulder toward the neck.
     assert _replay_with_face_check("shoulder_head_turned_clip") == []
+
+
+def test_hand_fidgeting_under_the_jaw_with_the_head_turned_does_nothing():
+    # 2026-12-01: head turned in profile, a hand fidgeting under the jaw, just behind
+    # the face box; thumb and index touching for a moment raised the volume once
+    got = _replay_timed("hand_under_jaw_clip")
+    assert [e for _, e in got if e in (EventType.VOLUME_UP, EventType.VOLUME_DOWN)] == []

@@ -125,11 +125,12 @@ class GestureConfig:
     # 2026-12-03 clips). It counts whatever shape the hand is in mid-flick except a pinch
     # or a fist: flipping the hand up from under the chin reads as "other" or two fingers.
     flick_any_shape: bool = True
-    # Inward (back toward the body: the right hand to the left) needs a harder flick.
-    # Swinging the hand back in to the chin to flip out again is fast too: up to 1.92 hand
-    # lengths in the window (2026-12-03 clips), against 1.63-1.95 for a flick back. So a
-    # flick back has to beat every swing seen. (Outward: 1.68-2.75.)
+    # Right after an outward skip, flicking back in (toward the body: the right hand to
+    # the left) needs a harder flick. That's the hand swinging back to the chin to flip out
+    # again: as fast as a real flick back (up to 1.92 hand lengths in the window against
+    # 1.63-1.95, 2026-12-03 clips), but always 0.6-1.1 s after the skip.
     flick_inward_min_dist_scale: float = 2.1
+    flick_swing_back_s: float = 1.3
     # (Older: only outward counts at all. Switched off 2026-12-03.)
     flick_outward_only: bool = False
     # Turning the hand at the wrist used to skip as well. Switched off 2026-12-03.
@@ -428,6 +429,7 @@ class GestureRecognizer:
         self._fired_seen_t = -1e9                # ...last seen at
         self._palm_hist: Deque[Tuple[float, Point, float, bool, float]] = deque()  # (t, palm centre, scale, on face, roll)
         self._last_swipe_t = -1e9
+        self._last_skip_dir = 0
         self._last_seen_t = -1e9
         self._frame_dt = 1 / 30.0  # running average time between frames
         self._appear_t: Optional[float] = None  # when the current hand came into view
@@ -783,7 +785,9 @@ class GestureRecognizer:
         for start, direction in ((lo, 1), (hi, -1)):
             if not self._outward(direction):
                 continue
-            need = cfg.swipe_min_dist_scale if self._outward(direction, strict=True)                 else cfg.flick_inward_min_dist_scale
+            swing_back = (not self._outward(direction, strict=True) and self._last_skip_dir == -direction
+                          and t - self._last_swipe_t <= cfg.flick_swing_back_s)
+            need = cfg.flick_inward_min_dist_scale if swing_back else cfg.swipe_min_dist_scale
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
             if start[0] < t and dx >= need * ref_scale \
@@ -866,6 +870,7 @@ class GestureRecognizer:
         counter-clockwise (previous)."""
         self._palm_hist.clear()
         self._last_swipe_t = t
+        self._last_skip_dir = direction
         return [EventType.NEXT_TRACK if direction > 0 else EventType.PREV_TRACK]
 
     def _update_tilt(self, lm, raw_pose: Pose, t: float, events: List[EventType]) -> None:

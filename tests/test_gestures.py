@@ -849,14 +849,19 @@ def test_fist_mute_is_switched_off_by_default():
     assert run(GestureRecognizer(), [make_hand({"i", "m"})] * (FPS * 2)) == [EventType.PLAY_PAUSE]
 
 
-def test_flicking_back_in_needs_a_harder_flick():
-    # right hand: out to the right is next; back in to the left is previous, but only
-    # when clearly faster than swinging the hand back to the chin. Left hand mirrored.
+def test_flicking_back_in_needs_a_harder_flick_right_after_a_skip():
+    # right hand: out to the right is next, back in to the left is previous. Swinging the
+    # hand back to the chin straight after a next is as fast as a flick back, so for a
+    # moment after one, going back needs a much harder flick. Left hand mirrored.
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
-    move = lambda v: [base] * 5 + [shift(base, v * k, 0) for k in range(10)]
+    move = lambda v, start=base: [start] * 5 + [shift(start, v * k, 0) for k in range(10)]
     assert run_handed(move(0.06), "Right") == [EventType.NEXT_TRACK]
-    assert run_handed(move(-0.06), "Right") == []                       # swing back
-    assert run_handed(move(-0.1), "Right") == [EventType.PREV_TRACK]   # hard flick back
-    assert run_handed([mirror_x(f) for f in move(0.06)], "Left") == []
-    assert run_handed([mirror_x(f) for f in move(-0.06)], "Left") == [EventType.PREV_TRACK]
-    assert run_handed([mirror_x(f) for f in move(0.1)], "Left") == [EventType.NEXT_TRACK]
+    assert run_handed(move(-0.06), "Right") == [EventType.PREV_TRACK]   # no skip before it
+    out = move(0.06)
+    swing = [out[-1]] * 10 + move(-0.06, out[-1])  # after the cooldown, within the swing-back time
+    assert run_handed(out + swing, "Right") == [EventType.NEXT_TRACK]   # swing back: nothing
+    hard = [out[-1]] * 10 + move(-0.12, out[-1])  # (after the cooldown between skips)
+    assert run_handed(out + hard, "Right") == [EventType.NEXT_TRACK, EventType.PREV_TRACK]
+    left = lambda frames: [mirror_x(f) for f in frames]
+    assert run_handed(left(move(-0.06)), "Left") == [EventType.PREV_TRACK]
+    assert run_handed(left(move(-0.06)) + left(move(0.06, move(-0.06)[-1])), "Left") == [EventType.PREV_TRACK]

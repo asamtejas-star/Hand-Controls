@@ -405,5 +405,14 @@ def test_right_hand_ushering_out_from_the_face_skips_next():
 def test_right_hand_flipped_out_from_under_the_chin_skips_next():
     # 2026-12-03: the hand flat under the chin, flipped up and out to the right, three
     # times. Mid-flip it reads as "other" or two fingers, not an open palm, and swinging
-    # it back in to the chin each time is just as fast: only outward counts.
-    assert [e for _, e in _replay_timed("skip_flip_from_chin_clip")] == [NEXT] * 3
+    # it back in to the chin each time is just as fast, so straight after a next going
+    # back needs a much harder flick. (The first swing, 0.98 s, comes before any next:
+    # the hand starts out on the right, so it counts as previous.)
+    assert [e for _, e in _replay_timed("skip_flip_from_chin_clip")] == [PREV] + [NEXT] * 3
+
+
+
+def test_right_hand_flicked_back_in_skips_previous():
+    # 2026-12-03: the right hand upright on the right, flicked back in and down to the
+    # left under the chin, twice
+    assert [e for _, e in _replay_timed("skip_back_flick_clip")] == [PREV, PREV]

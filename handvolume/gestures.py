@@ -125,9 +125,13 @@ class GestureConfig:
     # 2026-12-03 clips). It counts whatever shape the hand is in mid-flick except a pinch
     # or a fist: flipping the hand up from under the chin reads as "other" or two fingers.
     flick_any_shape: bool = True
-    # ...and only outward, away from the body: the right hand to the right, the left hand
-    # to the left. Swinging the hand back in to the chin for the next flick is just as fast.
-    flick_outward_only: bool = True
+    # Inward (back toward the body: the right hand to the left) needs a harder flick.
+    # Swinging the hand back in to the chin to flip out again is fast too: up to 1.92 hand
+    # lengths in the window (2026-12-03 clips), against 1.63-1.95 for a flick back. So a
+    # flick back has to beat every swing seen. (Outward: 1.68-2.75.)
+    flick_inward_min_dist_scale: float = 2.1
+    # (Older: only outward counts at all. Switched off 2026-12-03.)
+    flick_outward_only: bool = False
     # Turning the hand at the wrist used to skip as well. Switched off 2026-12-03.
     flick_roll: bool = False
     flick_roll_deg: float = 55.0        # wrist flick: open hand turning at least this much...
@@ -779,9 +783,10 @@ class GestureRecognizer:
         for start, direction in ((lo, 1), (hi, -1)):
             if not self._outward(direction):
                 continue
+            need = cfg.swipe_min_dist_scale if self._outward(direction, strict=True)                 else cfg.flick_inward_min_dist_scale
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
-            if start[0] < t and dx >= cfg.swipe_min_dist_scale * ref_scale \
+            if start[0] < t and dx >= need * ref_scale \
                     and abs(dy) <= cfg.swipe_max_slope * dx and not left_face(start[0]) \
                     and on_face < 2:  # covering the face: the hand going back to it (a wind-up)
                 return self._skip(direction, t)
@@ -835,14 +840,15 @@ class GestureRecognizer:
         last = (c[1][0] - b[1][0]) / (c[0] - b[0]) / s
         if abs(last) < cfg.flick_exit_speed or abs(vx) < cfg.flick_exit_avg_speed                 or abs(vy) > 0.5 * abs(vx) or (last > 0) != (vx > 0):
             return []
-        if self._started_on_face(a[0]) or not self._outward(1 if vx > 0 else -1):
+        if self._started_on_face(a[0]) or not self._outward(1 if vx > 0 else -1, strict=True):
             return []
         return self._skip(1 if vx > 0 else -1, t)
 
-    def _outward(self, direction: int) -> bool:
+    def _outward(self, direction: int, strict: bool = False) -> bool:
         """Moving away from the body: the right hand to the right of the (mirrored)
-        picture, the left hand to the left. Unknown hand: either way."""
-        if not self.cfg.flick_outward_only or self._handed is None:
+        picture, the left hand to the left. Unknown hand: either way. Without strict, any
+        direction passes unless flick_outward_only is on."""
+        if (not self.cfg.flick_outward_only and not strict) or self._handed is None:
             return True
         return direction == (1 if self._handed == "Right" else -1)
 

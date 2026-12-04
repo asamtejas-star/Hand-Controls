@@ -849,12 +849,14 @@ def test_fist_mute_is_switched_off_by_default():
     assert run(GestureRecognizer(), [make_hand({"i", "m"})] * (FPS * 2)) == [EventType.PLAY_PAUSE]
 
 
-def test_skips_only_go_outward_for_each_hand():
-    # right hand: out to the right is next, back in to the left is nothing; left hand mirrored
+def test_flicking_back_in_needs_a_harder_flick():
+    # right hand: out to the right is next; back in to the left is previous, but only
+    # when clearly faster than swinging the hand back to the chin. Left hand mirrored.
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
-    out = [base] * 5 + [shift(base, 0.12 * k, 0) for k in range(8)]
-    back = [base] * 5 + [shift(base, -0.12 * k, 0) for k in range(8)]
-    assert run_handed(out, "Right") == [EventType.NEXT_TRACK]
-    assert run_handed(back, "Right") == []
-    assert run_handed([mirror_x(f) for f in back], "Left") == [EventType.PREV_TRACK]
-    assert run_handed([mirror_x(f) for f in out], "Left") == []
+    move = lambda v: [base] * 5 + [shift(base, v * k, 0) for k in range(10)]
+    assert run_handed(move(0.06), "Right") == [EventType.NEXT_TRACK]
+    assert run_handed(move(-0.06), "Right") == []                       # swing back
+    assert run_handed(move(-0.1), "Right") == [EventType.PREV_TRACK]   # hard flick back
+    assert run_handed([mirror_x(f) for f in move(0.06)], "Left") == []
+    assert run_handed([mirror_x(f) for f in move(-0.06)], "Left") == [EventType.PREV_TRACK]
+    assert run_handed([mirror_x(f) for f in move(0.1)], "Left") == [EventType.NEXT_TRACK]

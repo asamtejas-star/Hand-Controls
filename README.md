@@ -7,7 +7,7 @@ Control your PC's volume with hand gestures in front of the webcam.
 | Gesture | Action |
 |---|---|
 | **Pinch** your thumb and index fingertips together (really touching: press them together), then **move your hand up / down**. The other fingers can be curled or straight up like an OK sign | Volume up / down, like a slider (2% per small move; one hand-length is about 20%) |
-| Open palm, **usher it to the right / left** (a quick sideways flick, like waving someone past), **or flick it round at the wrist** (clockwise / counter-clockwise, about 45° or more in a split second) | Next / previous track |
+| **Flick your hand outward, fast**: your right hand out to the right, your left hand out to the left. Start it in front of your face (an usher) or flat under your chin (flip it up and out); the hand can be open or relaxed mid-flick | Right = next track, left = previous track. Bringing the hand back in toward your face never skips |
 | **Two fingers up, held together, palm toward the camera**, hold for about 0.2 s (a V does nothing) | Play / pause. Two fingers turned sideways or showing their back (resting along your cheek, say) are ignored |
 
 A fist does nothing: the mute gesture is switched off (see the end of this page). Turning the volume up still unmutes if Windows is muted.
@@ -16,7 +16,7 @@ Play/pause needs the hand held still for the moment, so itching or fidgeting doe
 
 Holding your hand up *in front of* your face is fine: everything works. The app tells the difference by size. A hand held out toward the camera looks bigger next to your face than one actually touching it. The top bar shows this as "hand/face": below 0.75 counts as touching.
 
-When your hand is touching your head (face, chin, cheek, temples, hair), tucked under your jaw or resting on your shoulder, the pinch and two-finger gestures are ignored, and the hand is drawn greyed out. Flicks aren't: an usher can start with your hand over your face. A sideways move or wrist turn that ends with your hand over your face or on your shoulder doesn't count, since that's the hand going back (winding up for the next usher, say). Lowering your hand by tipping it forward doesn't count as a wrist flick either.
+When your hand is touching your head (face, chin, cheek, temples, hair), tucked under your jaw or resting on your shoulder, the pinch and two-finger gestures are ignored, and the hand is drawn greyed out. Flicks aren't: they can start with your hand over your face or under your chin. A move that ends with your hand over your face or on your shoulder doesn't count, since that's the hand going back.
 
 A hand that's busy with something (scrolling a phone, say) doesn't play/pause. Fingers working at a phone keep shifting shape many times a second, and two fingers formed straight out of that are ignored and drawn greyed out; hold the gesture again once the hand has settled.
 
@@ -78,6 +78,8 @@ The hand model (`models/hand_landmarker.task`) downloads automatically on the fi
 - `tests/`: gesture tests built from synthetic hand movements, plus replays of hand tracking recorded from your own clips in `tests/data/` (`.venv\Scripts\python -m pytest tests`)
 
 ## Switched-off gestures
+
+**Older skips** are still in the code, switched off in `GestureConfig`: turning the open hand at the wrist (`flick_roll`), either hand skipping either way (`flick_outward_only` off), and an open palm only (`flick_any_shape` off).
 
 **Mute** is still in the code, switched off in `GestureConfig` (`fist_mute`). With it on, holding a fist with its front (curled fingers) toward the camera for about 0.2 s mutes / unmutes; a fist turned sideways (chin resting on it) or showing its back is ignored, and so is one formed while fumbling with a phone or touching your face.
 

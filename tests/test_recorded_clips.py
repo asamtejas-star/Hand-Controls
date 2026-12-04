@@ -10,6 +10,7 @@ from pathlib import Path
 from handvolume.gestures import EventType, GestureConfig, GestureRecognizer
 
 DATA = Path(__file__).parent / "data"
+OLD_FLICKS = GestureConfig(flick_roll=True, flick_any_shape=False, flick_outward_only=False)  # the old skips, switched off
 SWAP = {"Left": "Right", "Right": "Left"}  # labels were saved before the tracker's left/right fix
 VOLUME = (EventType.VOLUME_UP, EventType.VOLUME_DOWN)
 
@@ -37,7 +38,7 @@ def test_circling_clip_registers_normal_and_fast_circles():
 
 
 def test_usher_clip_skips_next_then_previous_only():
-    ev = replay("usher_clip")
+    ev = replay("usher_clip", OLD_FLICKS)
     assert [e for _, e in ev] == [EventType.NEXT_TRACK, EventType.PREV_TRACK]
 
 
@@ -53,7 +54,7 @@ def test_circling_clip_changes_nothing_by_default():
 def test_wrist_flick_clip_skips_next_then_previous_only():
     """Second usher style: the open hand flicked round at the wrist (clockwise = next,
     then counter-clockwise = previous) with little sideways movement."""
-    ev = replay("usher_wrist_flick_clip")
+    ev = replay("usher_wrist_flick_clip", OLD_FLICKS)
     assert [e for _, e in ev] == [EventType.NEXT_TRACK, EventType.PREV_TRACK]
 
 

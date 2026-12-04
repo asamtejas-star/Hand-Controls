@@ -6,6 +6,7 @@ from pathlib import Path
 from handvolume.gestures import EventType, GestureConfig, GestureRecognizer
 
 MUTE_ON = GestureConfig(fist_mute=True)
+OLD_FLICKS = GestureConfig(fist_mute=True, flick_roll=True, flick_any_shape=False, flick_outward_only=False)  # the old skips, switched off
 from handvolume.multihand import MultiHand
 from handvolume.tracker import HandObservation
 
@@ -20,9 +21,9 @@ def obs(points, handed="unknown"):
     return HandObservation([(int(x * 540), int(y * 540)) for x, y in points], points, handed, 1.0)
 
 
-def run_two(frames_a, frames_b, start_b=0):
+def run_two(frames_a, frames_b, start_b=0, cfg=MUTE_ON):
     """Hand A on the left of the picture, hand B on the right (B appears at frame start_b)."""
-    m = MultiHand(MUTE_ON)
+    m = MultiHand(cfg)
     events = []
     for i in range(max(len(frames_a), start_b + len(frames_b))):
         hands = []
@@ -49,18 +50,18 @@ def test_different_gestures_from_each_hand_both_count():
 def test_flick_with_one_hand_while_the_other_just_rests():
     rest = [open_hand_at(0)] * 30
     flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
-    assert run_two(rest, flick) == [NEXT]
+    assert run_two(rest, flick, cfg=OLD_FLICKS) == [NEXT]
 
 
 def test_both_hands_flicking_together_skips_once():
     flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
-    assert run_two(flick, flick) == [NEXT]
+    assert run_two(flick, flick, cfg=OLD_FLICKS) == [NEXT]
 
 
 def test_fist_with_one_hand_while_flicking_with_the_other():
     fist = [make_hand(set())] * (2 * FPS)
     flick = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 12
-    got = run_two(fist, flick)
+    got = run_two(fist, flick, cfg=OLD_FLICKS)
     assert NEXT in got and MUTE in got and len(got) == 2
 
 
@@ -246,7 +247,8 @@ def test_taking_the_hand_away_from_the_face_after_coughing_doesnt_skip():
     # 2026-11-30 clip: cough into the elbow, hand rested on the chin, then swept off
     # the face to the shoulder. The sweep read as a flick right and skipped the track.
     # (the face blocking flicks is switched off now: this checks it still works when on)
-    assert _replay_with_face_check("cough_clip", GestureConfig(fist_mute=True, flick_face_guard=True)) == []
+    assert _replay_with_face_check("cough_clip", GestureConfig(fist_mute=True, flick_face_guard=True, flick_roll=True,
+                                                                flick_any_shape=False, flick_outward_only=False)) == []
 
 
 def test_big_flick_that_carries_the_hand_out_of_the_picture_skips():
@@ -300,11 +302,11 @@ def test_pick_face_box_follows_the_tracked_face():
     assert pick_face_box([face, hand], None, None, hands_px=[hand_px]) == face  # the box round a hand isn't a face
 
 
-def _replay_timed(name):
+def _replay_timed(name, cfg=MUTE_ON):
     """Like _replay_with_face_check, but with the time of each event."""
     from collections import deque
     from handvolume.tracker import hand_touching_head
-    widths, m, got = deque(maxlen=90), MultiHand(MUTE_ON), []
+    widths, m, got = deque(maxlen=90), MultiHand(cfg), []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if r["face"]:
             widths.append(r["face"][2])
@@ -319,7 +321,7 @@ def _replay_timed(name):
 def test_new_camera_angle_clip():
     # 2026-11-30: camera further back, hands beside the face. Flicks with each hand,
     # pinches, then fist / pinch / fist, open, fist (mute, unmute).
-    got = _replay_timed("new_angle_clip")
+    got = _replay_timed("new_angle_clip", OLD_FLICKS)  # recorded with the old skips
     N, P = EventType.NEXT_TRACK, EventType.PREV_TRACK
     # a flick blurred the hand to a quarter of its size for a frame (4.5 s), and a wrist
     # flick passed in front of the face on its way (11.0 s): both count now
@@ -392,3 +394,16 @@ def test_lowering_the_hand_doesnt_skip():
     # 2026-12-01: an open hand tipped forward and dropped; it looked like a fast turn
     # ending with the fingers pointing down, and skipped to the next track.
     assert _replay_timed("hand_dropped_clip") == []
+
+
+def test_right_hand_ushering_out_from_the_face_skips_next():
+    # 2026-12-03, how the user wants to skip: the right hand, from in front of the face,
+    # ushered out to the right, four times
+    assert [e for _, e in _replay_timed("skip_usher_from_face_clip")] == [NEXT] * 4
+
+
+def test_right_hand_flipped_out_from_under_the_chin_skips_next():
+    # 2026-12-03: the hand flat under the chin, flipped up and out to the right, three
+    # times. Mid-flip it reads as "other" or two fingers, not an open palm, and swinging
+    # it back in to the chin each time is just as fast: only outward counts.
+    assert [e for _, e in _replay_timed("skip_flip_from_chin_clip")] == [NEXT] * 3

@@ -24,6 +24,9 @@ FPS = 30
 MUTE_ON = GestureConfig(fist_mute=True)
 # the face blocking flicks is switched off too; its tests turn it back on
 FACE_GUARD = GestureConfig(fist_mute=True, flick_face_guard=True)
+# the old skips (wrist turn, either hand either way, open palm only) are switched off;
+# their tests turn them back on
+OLD_FLICKS = GestureConfig(fist_mute=True, flick_roll=True, flick_any_shape=False, flick_outward_only=False)
 
 
 def make_hand(extended, ox=0.8, oy=0.7):
@@ -810,12 +813,13 @@ def open_hand_at(deg):
 
 def test_quick_clockwise_wrist_flick_is_next():
     frames = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 8
-    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(OLD_FLICKS), frames) == [EventType.NEXT_TRACK]
+    assert run(GestureRecognizer(), frames) == []  # switched off
 
 
 def test_quick_counter_clockwise_wrist_flick_is_previous():
     frames = [open_hand_at(10)] * 15 + [open_hand_at(10 - 25 * k) for k in range(1, 4)] + [open_hand_at(-65)] * 8
-    assert run(GestureRecognizer(MUTE_ON), frames) == [EventType.PREV_TRACK]
+    assert run(GestureRecognizer(OLD_FLICKS), frames) == [EventType.PREV_TRACK]
 
 
 def test_medium_speed_turn_is_not_a_flick():
@@ -843,3 +847,14 @@ def test_wrist_flick_over_face_ignored():
 def test_fist_mute_is_switched_off_by_default():
     assert run(GestureRecognizer(), [make_hand(set())] * (FPS * 3)) == []
     assert run(GestureRecognizer(), [make_hand({"i", "m"})] * (FPS * 2)) == [EventType.PLAY_PAUSE]
+
+
+def test_skips_only_go_outward_for_each_hand():
+    # right hand: out to the right is next, back in to the left is nothing; left hand mirrored
+    base = make_hand({"i", "m", "r", "p"}, ox=0.8)
+    out = [base] * 5 + [shift(base, 0.12 * k, 0) for k in range(8)]
+    back = [base] * 5 + [shift(base, -0.12 * k, 0) for k in range(8)]
+    assert run_handed(out, "Right") == [EventType.NEXT_TRACK]
+    assert run_handed(back, "Right") == []
+    assert run_handed([mirror_x(f) for f in back], "Left") == [EventType.PREV_TRACK]
+    assert run_handed([mirror_x(f) for f in out], "Left") == []

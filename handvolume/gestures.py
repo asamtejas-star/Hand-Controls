@@ -121,6 +121,15 @@ class GestureConfig:
     # it, scratching) didn't count. Switched off 2026-12-01: only the pinch and the
     # two-finger pause are blocked by the face.
     flick_face_guard: bool = False
+    # Skipping is moving the hand sideways fast: right = next, left = previous (the user's
+    # 2026-12-03 clips). It counts whatever shape the hand is in mid-flick except a pinch
+    # or a fist: flipping the hand up from under the chin reads as "other" or two fingers.
+    flick_any_shape: bool = True
+    # ...and only outward, away from the body: the right hand to the right, the left hand
+    # to the left. Swinging the hand back in to the chin for the next flick is just as fast.
+    flick_outward_only: bool = True
+    # Turning the hand at the wrist used to skip as well. Switched off 2026-12-03.
+    flick_roll: bool = False
     flick_roll_deg: float = 55.0        # wrist flick: open hand turning at least this much...
                                         # (real flicks measured 61-67 deg; raising/lowering the hand 52-56)
     # ...ending no further round than this from upright. Real wrist flicks end 27-48 deg
@@ -420,6 +429,9 @@ class GestureRecognizer:
         self._appear_t: Optional[float] = None  # when the current hand came into view
         self._last_on_face_t = -1e9
         self._pinch_gaps: Deque[Tuple[float, float]] = deque()  # recent (t, thumb-index gap) in this pinch
+        self._handed: Optional[str] = None  # "Left" / "Right" (mirrored picture), once known
+        self._handed_new: Optional[str] = None
+        self._handed_run = 0
         self._last_shape_t = -1e9  # last time the hand really made a fist / two fingers / point / pinch
         self._shape_run = 0        # consecutive frames read as one of those
         self._holding_run = 0      # consecutive frames flagged as holding something
@@ -460,6 +472,13 @@ class GestureRecognizer:
         picture): nothing it does counts, flicks included."""
         cfg = self.cfg
         events: List[EventType] = []
+        if handedness in ("Left", "Right"):
+            # the tracker can call a blurred hand the other one for a frame, right as it
+            # flicks (2026-12-03 clip, 4.44 s): only believe a change that holds
+            self._handed_run = self._handed_run + 1 if handedness == self._handed_new else 1
+            self._handed_new = handedness
+            if self._handed is None or self._handed_run >= 5:
+                self._handed = handedness
 
         if lm is None:
             # Fast movements blur and the tracker can drop a few frames:
@@ -676,7 +695,8 @@ class GestureRecognizer:
         if self._holding_run >= cfg.holding_frames:
             self._palm_hist.clear()  # a hand holding something never flicks
             self._appear_t = None    # ...and counts as "just appeared" once it's usable again
-        elif raw_pose == Pose.PALM:  # (a brief grip reading mid-flick is just blur)
+        elif raw_pose == Pose.PALM or (cfg.flick_any_shape and raw_pose not in (Pose.FIST, Pose.PINCH, Pose.NONE)):
+            # (a brief grip reading mid-flick is just blur)
             events.extend(self._check_flick(palm_center(lm), t, scale, on_face, hand_roll(lm)))
 
         self.state = GestureState(
@@ -757,6 +777,8 @@ class GestureRecognizer:
         # started with the hand held up in front of the face isn't touching it, so works.
         left_face = self._started_on_face
         for start, direction in ((lo, 1), (hi, -1)):
+            if not self._outward(direction):
+                continue
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
             if start[0] < t and dx >= cfg.swipe_min_dist_scale * ref_scale \
@@ -783,7 +805,7 @@ class GestureRecognizer:
                 if abs(turned) >= cfg.flick_roll_deg and speed >= cfg.flick_roll_speed \
                         and abs(turned) > abs(best) and not left_face(h[0]):
                     best = turned
-        if best:
+        if best and cfg.flick_roll:
             return self._skip(1 if best > 0 else -1, t)
         return []
 
@@ -813,9 +835,16 @@ class GestureRecognizer:
         last = (c[1][0] - b[1][0]) / (c[0] - b[0]) / s
         if abs(last) < cfg.flick_exit_speed or abs(vx) < cfg.flick_exit_avg_speed                 or abs(vy) > 0.5 * abs(vx) or (last > 0) != (vx > 0):
             return []
-        if self._started_on_face(a[0]):
+        if self._started_on_face(a[0]) or not self._outward(1 if vx > 0 else -1):
             return []
         return self._skip(1 if vx > 0 else -1, t)
+
+    def _outward(self, direction: int) -> bool:
+        """Moving away from the body: the right hand to the right of the (mirrored)
+        picture, the left hand to the left. Unknown hand: either way."""
+        if not self.cfg.flick_outward_only or self._handed is None:
+            return True
+        return direction == (1 if self._handed == "Right" else -1)
 
     def _started_on_face(self, start_t: float) -> bool:
         """The hand was touching the face when a movement started (or just before).

@@ -6,13 +6,14 @@ from pathlib import Path
 from handvolume.gestures import EventType, GestureConfig, GestureRecognizer
 
 MUTE_ON = GestureConfig(fist_mute=True)
+OLD_FLICKS = GestureConfig(fist_mute=True, flick_roll=True, flick_any_shape=False, flick_outward_only=False)  # the old skips, switched off
 
 DATA = Path(__file__).parent / "data"
 NEXT, PREV = EventType.NEXT_TRACK, EventType.PREV_TRACK
 
 
-def track_events(name):
-    rec = GestureRecognizer(MUTE_ON)
+def track_events(name, cfg=MUTE_ON):
+    rec = GestureRecognizer(cfg)
     out = []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if "lm" not in r:
@@ -35,19 +36,19 @@ def test_far_clip_has_no_drop_skips():
 
 
 def test_all_real_wrist_flicks_still_change_tracks():
-    assert track_events("wrist_flicks_clip") == [NEXT, PREV, PREV, PREV, NEXT, NEXT, PREV, NEXT]
+    assert track_events("wrist_flicks_clip", OLD_FLICKS) == [NEXT, PREV, PREV, PREV, NEXT, NEXT, PREV, NEXT]
 
 
 def test_left_hand_flicks_follow_screen_direction():
     # 2026-11-27 video, left hand: fingers flicked out to the left (previous), then in
     # toward the face, i.e. to the right (next). The user chose screen direction for both hands.
-    assert track_events("left_hand_flicks_clip") == [PREV, NEXT]
+    assert track_events("left_hand_flicks_clip", OLD_FLICKS) == [PREV, NEXT]
 
 
-def track_events_at(name, keep):
+def track_events_at(name, keep, cfg=OLD_FLICKS):
     """Like track_events, but keeping only every `keep`-th frame: a camera running at
     30 / keep fps, as webcams do in a dim room."""
-    rec = GestureRecognizer(MUTE_ON)
+    rec = GestureRecognizer(cfg)
     out = []
     for k, r in enumerate(json.loads((DATA / f"{name}.json").read_text())):
         if k % keep:

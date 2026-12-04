@@ -22,6 +22,8 @@ FPS = 30
 
 # the fist mute is switched off in the app; the tests keep checking it with it on
 MUTE_ON = GestureConfig(fist_mute=True)
+# the face blocking flicks is switched off too; its tests turn it back on
+FACE_GUARD = GestureConfig(fist_mute=True, flick_face_guard=True)
 
 
 def make_hand(extended, ox=0.8, oy=0.7):
@@ -274,7 +276,8 @@ def test_pointing_on_face_ignored():
 def test_flick_entirely_over_face_ignored():
     base = make_hand({"i", "m", "r", "p"}, ox=0.3)
     right = [shift(base, 0.9 * k / 8, 0) for k in range(9)]
-    assert run_on_face([base] * 5 + right) == []
+    assert run_on_face([base] * 5 + right, rec=GestureRecognizer(FACE_GUARD)) == []
+    assert run_on_face([base] * 5 + right) == [EventType.NEXT_TRACK]  # guard off: flicks work
 
 
 
@@ -387,7 +390,7 @@ def test_scratching_face_never_flicks():
     """Fast sideways rubbing entirely over the face is not a track skip."""
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     frames = [shift(base, 0.35 * (1 if (k // 6) % 2 else -1) * ((k % 6) / 6), 0) for k in range(FPS * 3)]
-    assert run_on_face(frames) == []
+    assert run_on_face(frames, rec=GestureRecognizer(FACE_GUARD)) == []
 
 
 def test_hand_taken_away_from_the_face_is_not_a_flick():
@@ -395,7 +398,7 @@ def test_hand_taken_away_from_the_face_is_not_a_flick():
     # track. A movement that starts with the hand touching the face doesn't count.
     base = make_hand({"i", "m", "r", "p"}, ox=0.8)
     flick = [shift(base, 0.12 * k, 0) for k in range(8)]
-    rec = GestureRecognizer(MUTE_ON)
+    rec = GestureRecognizer(FACE_GUARD)
     events = []
     for i, lm in enumerate([base] * 5 + flick):
         events += rec.update(lm, i / FPS, "Right", on_face=i < 9)  # leaves the face partway
@@ -834,7 +837,7 @@ def test_one_flick_skips_only_once():
 
 def test_wrist_flick_over_face_ignored():
     frames = [open_hand_at(-30)] * 15 + [open_hand_at(-30 + 20 * k) for k in range(1, 4)] + [open_hand_at(30)] * 8
-    assert run_on_face(frames) == []
+    assert run_on_face(frames, rec=GestureRecognizer(FACE_GUARD)) == []
 
 
 def test_fist_mute_is_switched_off_by_default():

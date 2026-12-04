@@ -163,12 +163,12 @@ def test_two_fingers_work_once_the_hand_has_left_the_face():
     assert got == [PLAY]
 
 
-def _replay_with_face_check(name):
+def _replay_with_face_check(name, cfg=MUTE_ON):
     """Replay a recorded clip, working out 'on the face' again with the current rules
     (the face width is a low percentile of recent face boxes, as in FaceGuard)."""
     from collections import deque
     from handvolume.tracker import hand_touching_head
-    widths, m, got = deque(maxlen=90), MultiHand(MUTE_ON), []
+    widths, m, got = deque(maxlen=90), MultiHand(cfg), []
     for r in json.loads((DATA / f"{name}.json").read_text()):
         if r["face"]:
             widths.append(r["face"][2])
@@ -245,7 +245,8 @@ def test_hand_resting_on_the_mouth_counts_as_on_the_face():
 def test_taking_the_hand_away_from_the_face_after_coughing_doesnt_skip():
     # 2026-11-30 clip: cough into the elbow, hand rested on the chin, then swept off
     # the face to the shoulder. The sweep read as a flick right and skipped the track.
-    assert _replay_with_face_check("cough_clip") == []
+    # (the face blocking flicks is switched off now: this checks it still works when on)
+    assert _replay_with_face_check("cough_clip", GestureConfig(fist_mute=True, flick_face_guard=True)) == []
 
 
 def test_big_flick_that_carries_the_hand_out_of_the_picture_skips():
@@ -282,7 +283,7 @@ def test_face_detector_mistaking_the_hand_for_a_face_is_ignored():
         if box is None:
             continue  # no face yet (the first frame's only "face" was the hand)
         fw = sorted(widths)[len(widths) // 4]
-        flagged += sum(hand_touching_head(box, fw, [tuple(p) for p in h["px"]]) for h in r["hands"])
+        flagged += sum(bool(hand_touching_head(box, fw, [tuple(p) for p in h["px"]])) for h in r["hands"])
     # before the fix: 7 frames in the first 0.8 s. (1 now: the hand dropping at the
     # shoulder's height at 4.05 s counts as on the shoulder, which is harmless.)
     assert flagged <= 1
@@ -378,3 +379,16 @@ def test_pinch_held_low_out_to_the_side_isnt_the_shoulder():
     ups = sum(e == EventType.VOLUME_UP for _, e in got)
     downs = sum(e == EventType.VOLUME_DOWN for _, e in got)
     assert downs >= 17 and ups >= 8
+
+
+def test_ushering_from_in_front_of_the_face_skips():
+    # 2026-12-03: two ushers to the right, each starting with the hand over the face.
+    # They were ignored (a flick had to start off the face), and winding the hand back
+    # to the face in between turned it and read as a wrist flick back.
+    assert [e for _, e in _replay_timed("usher_from_face_clip")] == [NEXT, NEXT]
+
+
+def test_lowering_the_hand_doesnt_skip():
+    # 2026-12-01: an open hand tipped forward and dropped; it looked like a fast turn
+    # ending with the fingers pointing down, and skipped to the next track.
+    assert _replay_timed("hand_dropped_clip") == []

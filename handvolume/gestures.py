@@ -117,8 +117,16 @@ class GestureConfig:
     swipe_max_slope: float = 0.6        # |dy| / |dx|
     swipe_cooldown_s: float = 0.7
     dropout_grace_s: float = 0.2        # keep gesture state through tracking gaps this short
+    # A flick that starts with the hand on the face (taking it away after coughing into
+    # it, scratching) didn't count. Switched off 2026-12-01: only the pinch and the
+    # two-finger pause are blocked by the face.
+    flick_face_guard: bool = False
     flick_roll_deg: float = 55.0        # wrist flick: open hand turning at least this much...
                                         # (real flicks measured 61-67 deg; raising/lowering the hand 52-56)
+    # ...ending no further round than this from upright. Real wrist flicks end 27-48 deg
+    # over; dropping the hand by tipping it forward reads as a fast turn that ends with
+    # the fingers pointing down (137 deg, 2026-12-01 21:18 clip)
+    flick_roll_end_max: float = 100.0
     flick_roll_speed: float = 460.0     # ...at least this fast (deg/s) counts as an usher
                                         # (user's real flicks 555-1100 deg/s; other movement up to ~345)
     flick_roll_span_s: float = 0.25     # ...measured over at most this long (covers slow / dim-room cameras)
@@ -133,7 +141,7 @@ class GestureConfig:
     flick_rise_window_s: float = 0.5    # ...this time = dropping / raising the hand, not flicking
                                         # (user's clips: real flicks 0.06-0.51, drops and pick-ups 0.57-3.5;`n                                        #  a big diagonal usher dips 0.62 but moves 1.3 sideways)
     flick_after_rise_s: float = 0.25    # ...and no flick for this long after that
-    flick_rise_vs_side: float = 0.5     # ...unless it moved sideways more than this many times as far
+    flick_rise_vs_side: float = 0.6     # ...unless it moved sideways more than this many times as far
     flick_max_side: float = 4.6         # sideways travel (x hand size) in that window beyond any real flick
     # pose
     pose_stable_frames: int = 3
@@ -736,7 +744,7 @@ class GestureRecognizer:
         if t - appeared < cfg.flick_after_appear_s or t - self._last_shape_t < cfg.flick_after_shape_s \
                 or self._moving_up_or_down(scale):
             return []  # just lifted into view, opened up from another gesture, or dropping / raising the hand
-        if all(h[3] for h in hist):
+        if cfg.flick_face_guard and all(h[3] for h in hist):
             # the whole movement happened over the face (scratching, rubbing): not a flick
             return []
         ref_scale = sorted(h[2] for h in hist)[len(hist) // 2]
@@ -752,7 +760,8 @@ class GestureRecognizer:
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]
             if start[0] < t and dx >= cfg.swipe_min_dist_scale * ref_scale \
-                    and abs(dy) <= cfg.swipe_max_slope * dx and not left_face(start[0]):
+                    and abs(dy) <= cfg.swipe_max_slope * dx and not left_face(start[0]) \
+                    and on_face < 2:  # covering the face: the hand going back to it (a wind-up)
                 return self._skip(direction, t)
         # Wrist flick: the hand turned a lot in a very short time (tuned on a recorded
         # clip: ~60-70 degrees in 0.1 s; slow deliberate twists stay well under this).
@@ -763,7 +772,10 @@ class GestureRecognizer:
         # credited back: with sparse frames the plain average reads too slow.
         credit = cfg.flick_roll_gap_credit * self._frame_dt
         best = 0.0
-        for h in hist:
+        # (and none ending with the hand over the face: winding up for the next flick back
+        # to the face turned the hand too, 2026-12-03 clip, 2.3 s; a flick passing beside
+        # the face on its way still counts, 2026-11-30 new-angle clip, 11.0 s)
+        for h in (hist if abs(roll) <= cfg.flick_roll_end_max and on_face < 2 else ()):
             dt = t - h[0]
             if 0 < dt <= cfg.flick_roll_span_s:
                 turned = _wrap_deg(roll - h[4])
@@ -809,6 +821,8 @@ class GestureRecognizer:
         """The hand was touching the face when a movement started (or just before).
         Touching it only later in the movement doesn't count: a flick can pass in front
         of the face on its way (2026-11-30 new-angle clip, 10.9 s)."""
+        if not self.cfg.flick_face_guard:
+            return False
         lo = start_t - self.cfg.flick_after_face_s
         return any(lo <= ft <= start_t + 1e-6 for ft in self._face_times)
 

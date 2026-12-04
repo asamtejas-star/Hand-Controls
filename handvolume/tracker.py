@@ -167,22 +167,32 @@ def fingertips_on_head(box: Tuple[int, int, int, int], pixels: List[Tuple[int, i
     return all(on_head(*pixels[i]) or under_chin(*pixels[i]) for i in (4, 8))
 
 
+COVERING_FACE = 2  # hand_touching_head's answer when the hand is firmly on the face or body
+
+
 def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: List[Tuple[int, int]],
                        overlap_min: float = 0.4, in_front_ratio: float = 0.75,
-                       tips_extra_ratio: float = 0.05, shoulder_ratio: float = 0.8) -> bool:
+                       tips_extra_ratio: float = 0.05, shoulder_ratio: float = 0.8,
+                       covering_min: float = 0.5) -> int:
     """Most of the hand over the head, or its fingertips on it, at the face's distance.
     Fingertips on the head get a slightly looser distance test: resting the chin on
-    the hand measured 0.68-0.76 (hand / face size), right on the 0.75 line."""
+    the hand measured 0.68-0.76 (hand / face size), right on the 0.75 line.
+    0 = not touching; 1 = touching; COVERING_FACE = firmly there: most of the hand over
+    the face, or on the shoulder. A flick doesn't end like that: it's the hand going
+    back to the face (2026-12-03 clip, winding up for the next usher) or down to rest."""
     ratio = hand_size_px(pixels) / max(face_w, 1.0)
-    if ratio < in_front_ratio and head_overlap(box, pixels) >= overlap_min:
-        return True
-    if ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels):
-        return True
-    if ratio < shoulder_ratio and on_shoulder(box, pixels, ratio):
-        return True
-    if ratio < in_front_ratio and resting_on_lower_face(box, pixels, side=0.25, top_min=0.7):
-        return True
-    return ratio < 1.0 and resting_on_lower_face(box, pixels)
+    overlap = head_overlap(box, pixels)
+    touching = ((ratio < in_front_ratio and overlap >= overlap_min)
+                or (ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels))
+                or (ratio < shoulder_ratio and on_shoulder(box, pixels, ratio))
+                or (ratio < in_front_ratio and resting_on_lower_face(box, pixels, side=0.25, top_min=0.7))
+                or (ratio < 1.0 and resting_on_lower_face(box, pixels)))
+    if not touching:
+        return 0
+    # firmly on the body: over the face or on the shoulder (a hand at the chin may be
+    # held out in front of it: a flick passing there still counts, new-angle clip 11.0 s)
+    firm = overlap >= covering_min or (ratio < shoulder_ratio and on_shoulder(box, pixels, ratio))
+    return COVERING_FACE if firm else 1
 
 
 def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
@@ -329,7 +339,7 @@ class FaceGuard:
             # hides it from the detector, so it keeps the box alive (see hand_on_face).
             self.box = None
 
-    def hand_on_face(self, hand: "HandObservation") -> bool:
+    def hand_on_face(self, hand: "HandObservation") -> int:
         self.last_overlap, self.last_ratio = 0.0, None
         if self.box is None:
             return False

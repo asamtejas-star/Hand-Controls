@@ -416,3 +416,11 @@ def test_right_hand_flicked_back_in_skips_previous():
     # 2026-12-03: the right hand upright on the right, flicked back in and down to the
     # left under the chin, twice
     assert [e for _, e in _replay_timed("skip_back_flick_clip")] == [PREV, PREV]
+
+
+def test_relaxed_curled_hand_doesnt_pause():
+    # 2026-12-03: the left hand skipped next and previous, then came back in relaxed with
+    # the fingers loosely curled; that read as two fingers held still and paused the music
+    events = [e for _, e in _replay_timed("relaxed_hand_not_pause_clip")]
+    assert EventType.PLAY_PAUSE not in events
+    assert events == [NEXT, PREV]

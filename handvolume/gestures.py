@@ -108,6 +108,12 @@ class GestureConfig:
     fumble_window_s: float = 1.5        # shape readings changing this many times within this long...
     fumble_changes: int = 10            # ...= fingers busy with something held: a fist / two fingers formed then doesn't count
     hold_rearm_s: float = 0.5           # the same still gesture back within this long (only loosened between) doesn't fire again
+    # Two fingers only play / pause when clearly made: index or middle reaching out (the
+    # user's real holds: 1.97-2.05 hand sizes from the wrist, ring / pinky 0.45-0.70). A
+    # relaxed hand, fingers loosely curled, read as two fingers and paused the music
+    # (2026-12-03 clip: 1.59-1.66, ring / pinky 1.06-1.28).
+    two_fingers_reach: float = 1.8
+    two_fingers_fold: float = 0.95
     hold_open_reach: float = 1.3        # ...a fingertip this far from the wrist (x hand size) = the hand opened in between
     hold_jerk_scale: float = 0.2        # ...and the palm may change speed this much per frame (x hand size)
     knuckles_min: float = 0.25          # how squarely the front of the fist must face the camera for mute
@@ -649,6 +655,11 @@ class GestureRecognizer:
             # Same for two fingers: shown to the camera palm first (0.56-0.59 in the user's
             # clips); resting along the cheek they show their back (-0.60/-0.69, 2026-12-01)
             self._hold_start = None
+
+        elif pose == Pose.PEACE and not (
+                max(_dist(lm[WRIST], lm[i]) for i in (INDEX_TIP, MIDDLE_TIP)) >= cfg.two_fingers_reach * scale
+                and max(_dist(lm[WRIST], lm[i]) for i in (RING_TIP, PINKY_TIP)) <= cfg.two_fingers_fold * scale):
+            self._hold_start = None  # a relaxed hand, not a clear two-finger sign
 
         elif pose == Pose.POINT and cfg.circle_volume:
             if not misread:

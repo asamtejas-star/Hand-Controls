@@ -865,3 +865,26 @@ def test_flicking_back_in_needs_a_harder_flick_right_after_a_skip():
     left = lambda frames: [mirror_x(f) for f in frames]
     assert run_handed(left(move(-0.06)), "Left") == [EventType.PREV_TRACK]
     assert run_handed(left(move(-0.06)) + left(move(0.06, move(-0.06)[-1])), "Left") == [EventType.PREV_TRACK]
+
+
+def test_pinch_started_off_the_face_keeps_working_on_it():
+    # 2026-12-08: the face only blocks a gesture that started on it
+    base = make_pinch()
+    frames = [base] * 5 + [shift(base, 0, -0.2 * k / 20) for k in range(21)]
+    rec, events = GestureRecognizer(MUTE_ON), []
+    for i, lm in enumerate(frames):
+        events += rec.update(lm, i / FPS, "Right", on_face=i >= 15)  # moved onto the face partway
+    assert events == run(GestureRecognizer(MUTE_ON), frames)  # same as off the face
+
+
+def test_two_fingers_started_on_the_face_stay_ignored_there():
+    assert run_on_face([make_two_together()] * FPS * 2) == []
+
+
+def test_flick_onto_the_face_still_skips():
+    base = make_hand({"i", "m", "r", "p"}, ox=0.3)
+    right = [shift(base, 0.9 * k / 8, 0) for k in range(9)]
+    rec, events = GestureRecognizer(), []
+    for i, lm in enumerate([base] * 5 + right):
+        events += rec.update(lm, i / FPS, "Right", on_face=2 if i >= 8 else 0)  # lands covering the face
+    assert events == [EventType.NEXT_TRACK]

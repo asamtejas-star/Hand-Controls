@@ -103,6 +103,17 @@ class GestureConfig:
     flick_exit_speed: float = 7.0       # hand vanishing while moving sideways this fast (hand lengths/s, last step) = flick
     flick_exit_avg_speed: float = 2.5   # ...and at least this fast over the last 0.15 s
     flick_after_face_s: float = 0.2     # a flick starting from the hand touching the face (or this soon after) doesn't count
+    # The face only blocks a gesture that started on it (2026-12-08, the user: "gestures
+    # started off my face shouldnt be blocked when i enter the face zone while doing them").
+    # Off: blocked whenever the hand is on the face, as before.
+    face_blocks_started_only: bool = True
+    face_start_window_s: float = 0.2    # on the face this recently when the gesture formed = started on it
+    face_start_settle_s: float = 0.3    # ...or within this long after (the face check flickers: the 2026-12-01
+                                        # shoulder clip's pinch formed one frame before it read as on the shoulder)
+    # A sideways move ending with the hand over the face / on the shoulder isn't a skip
+    # (taken as winding up for the next flick). Off (2026-12-08, the user: flicks shouldn't
+    # be blocked by the face at all, only dropping the hand stops them).
+    flick_landing_guard: bool = False
     face_linger_s: float = 0.0          # still gestures stay ignored this long after the hand was on the face (user: no delay)
     hold_still_scale: float = 0.25      # fingertips may move this much against the palm (x hand size) during a hold
     fumble_window_s: float = 1.5        # shape readings changing this many times within this long...
@@ -440,6 +451,8 @@ class GestureRecognizer:
         self._frame_dt = 1 / 30.0  # running average time between frames
         self._appear_t: Optional[float] = None  # when the current hand came into view
         self._last_on_face_t = -1e9
+        self._pose_from_face = False  # the current gesture formed with the hand on the face
+        self._pose_start_t = -1e9
         self._pinch_gaps: Deque[Tuple[float, float]] = deque()  # recent (t, thumb-index gap) in this pinch
         self._handed: Optional[str] = None  # "Left" / "Right" (mirrored picture), once known
         self._handed_new: Optional[str] = None
@@ -542,7 +555,6 @@ class GestureRecognizer:
             self._face_times.append(t)
         while self._face_times and t - self._face_times[0] > 1.0:
             self._face_times.popleft()
-        ignore_still = on_face or holding or t - self._last_on_face_t <= cfg.face_linger_s
         # Fast circling blurs the finger so it can look curled (read as a fist) for
         # several frames. While pointing, ride through such frames for a moment
         # instead of treating them as a change of gesture.
@@ -571,6 +583,17 @@ class GestureRecognizer:
                 self._fired_pose = None
             self._hold_fired = pose == self._fired_pose and t - self._fired_seen_t <= cfg.hold_rearm_s
             self._pending_steps = 0  # don't let queued steps leak into a different gesture
+            self._pose_from_face = t - self._last_on_face_t <= cfg.face_start_window_s
+            self._pose_start_t = t
+        elif on_face and t - self._pose_start_t <= cfg.face_start_settle_s:
+            self._pose_from_face = True
+        if cfg.face_blocks_started_only:
+            # a gesture brought onto the face carries on; one that started there is blocked
+            # while the hand is on the face (and works once it's taken off, as before)
+            face_block = self._pose_from_face and (on_face or t - self._last_on_face_t <= cfg.face_linger_s)
+        else:
+            face_block = on_face or t - self._last_on_face_t <= cfg.face_linger_s
+        ignore_still = face_block or holding
         if self._hold_fired and pose == self._fired_pose:
             self._fired_seen_t = t
 
@@ -697,11 +720,11 @@ class GestureRecognizer:
                 self._fired_pose, self._fired_seen_t = pose, t
                 events.append(EventType.MUTE_TOGGLE if pose == Pose.FIST else EventType.PLAY_PAUSE)
 
-        if pose != Pose.POINT or on_face:
+        if pose != Pose.POINT or face_block:
             self._tilt_start = self._tilt_next = None
             self._tilt_deg = None
         if cfg.claw_dial:
-            self._update_dial(lm, raw_pose, scale, on_face, t, events)
+            self._update_dial(lm, raw_pose, scale, face_block, t, events)
 
         # "Usher" flick: open hand moves quickly sideways. Uses the raw (undebounced)
         # pose so it reacts on the first frames after a blur dropout.
@@ -803,7 +826,10 @@ class GestureRecognizer:
             dy = c[1] - start[1][1]
             if start[0] < t and dx >= need * ref_scale \
                     and abs(dy) <= cfg.swipe_max_slope * dx and not left_face(start[0]) \
-                    and on_face < 2:  # covering the face: the hand going back to it (a wind-up)
+                    and (on_face < 2 if cfg.flick_landing_guard else not (on_face >= 2 and start[3] >= 2)):
+                # guard on: covering the face at the end = the hand going back to it (a wind-up).
+                # Off: only the hand moving about while covering the face from start to end
+                # isn't a flick (2026-12-01 two-finger clip, 1.27 s); passing onto it is.
                 return self._skip(direction, t)
         # Wrist flick: the hand turned a lot in a very short time (tuned on a recorded
         # clip: ~60-70 degrees in 0.1 s; slow deliberate twists stay well under this).
@@ -817,7 +843,8 @@ class GestureRecognizer:
         # (and none ending with the hand over the face: winding up for the next flick back
         # to the face turned the hand too, 2026-12-03 clip, 2.3 s; a flick passing beside
         # the face on its way still counts, 2026-11-30 new-angle clip, 11.0 s)
-        for h in (hist if abs(roll) <= cfg.flick_roll_end_max and on_face < 2 else ()):
+        for h in (hist if abs(roll) <= cfg.flick_roll_end_max
+                  and (on_face < 2 or not cfg.flick_landing_guard) else ()):
             dt = t - h[0]
             if 0 < dt <= cfg.flick_roll_span_s:
                 turned = _wrap_deg(roll - h[4])

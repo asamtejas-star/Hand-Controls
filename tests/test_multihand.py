@@ -424,3 +424,9 @@ def test_relaxed_curled_hand_doesnt_pause():
     events = [e for _, e in _replay_timed("relaxed_hand_not_pause_clip")]
     assert EventType.PLAY_PAUSE not in events
     assert events == [NEXT, PREV]
+
+
+def test_standing_up_away_from_the_seat_does_nothing():
+    # 2026-12-08: got up and stood at the back of the room holding a paper; the small
+    # far-away hands skipped tracks 4 times
+    assert [e for _, e in _replay_timed("standing_off_seat_clip")] == []

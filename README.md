@@ -14,6 +14,8 @@ A fist does nothing: the mute gesture is switched off (see the end of this page)
 
 Play/pause needs the hand held still for the moment, so itching or fidgeting doesn't trigger them.
 
+When you're up off your seat, further back in the room, your hands look small to the camera and are ignored, so moving around doesn't skip songs or change the volume.
+
 Holding your hand up *in front of* your face is fine: everything works. The app tells the difference by size. A hand held out toward the camera looks bigger next to your face than one actually touching it. The top bar shows this as "hand/face": below 0.75 counts as touching.
 
 When a pinch or two-finger gesture *starts* with your hand touching your head (face, chin, cheek, temples, hair), tucked under your jaw or resting on your shoulder, it's ignored while the hand is there, and the hand is drawn greyed out. A gesture started away from your face keeps working if your hand moves into that zone while you're doing it. Flicks aren't blocked by the face at all: they can start or end over your face or under your chin. Only a hand moving about while covering your face the whole time doesn't skip.

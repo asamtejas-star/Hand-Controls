@@ -106,6 +106,13 @@ class GestureConfig:
     # The face only blocks a gesture that started on it (2026-12-08, the user: "gestures
     # started off my face shouldnt be blocked when i enter the face zone while doing them").
     # Off: blocked whenever the hand is on the face, as before.
+    # A hand this small (wrist to middle knuckle, x picture height) belongs to someone up
+    # off the seat, away from the camera: ignored. 2026-12-08 clip, standing at the back
+    # of the room holding a paper, skipped 4 times at 0.035-0.081; the smallest real
+    # gesture in all the clips is 0.109 (the far camera-angle clip).
+    min_hand_scale: float = 0.09
+    min_hand_scale_window_s: float = 0.3  # judged on the middle size over this long: a flick blurs
+                                          # the hand tiny for a frame or two (new-angle clip, 4.53 s)
     face_blocks_started_only: bool = True
     face_start_window_s: float = 0.2    # on the face this recently when the gesture formed = started on it
     face_start_settle_s: float = 0.3    # ...or within this long after (the face check flickers: the 2026-12-01
@@ -453,6 +460,7 @@ class GestureRecognizer:
         self._last_on_face_t = -1e9
         self._pose_from_face = False  # the current gesture formed with the hand on the face
         self._pose_start_t = -1e9
+        self._sizes: Deque[Tuple[float, float]] = deque()  # (t, hand scale) lately
         self._pinch_gaps: Deque[Tuple[float, float]] = deque()  # recent (t, thumb-index gap) in this pinch
         self._handed: Optional[str] = None  # "Left" / "Right" (mirrored picture), once known
         self._handed_new: Optional[str] = None
@@ -505,6 +513,19 @@ class GestureRecognizer:
             if self._handed is None or self._handed_run >= 5:
                 self._handed = handedness
 
+        sz = self._sizes
+        if lm is not None:
+            sz.append((t, hand_scale(lm)))
+        while sz and t - sz[0][0] > cfg.min_hand_scale_window_s:
+            sz.popleft()
+        if lm is not None and sorted(v for _, v in sz)[len(sz) // 2] < cfg.min_hand_scale:
+            # off the seat, too far from the camera: as if the hand weren't there (no
+            # grace, so it can't flick on the way out either)
+            pose = self._stable_pose(Pose.NONE)
+            self._reset_motion()
+            self._last_seen_t = -1e9
+            self.state = GestureState(pose=pose)
+            return events
         if lm is None:
             # Fast movements blur and the tracker can drop a few frames:
             # ride through short gaps instead of throwing away gesture progress.

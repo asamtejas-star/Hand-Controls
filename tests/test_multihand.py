@@ -430,3 +430,10 @@ def test_standing_up_away_from_the_seat_does_nothing():
     # 2026-12-08: got up and stood at the back of the room holding a paper; the small
     # far-away hands skipped tracks 4 times
     assert [e for _, e in _replay_timed("standing_off_seat_clip")] == []
+
+
+def test_back_flick_that_blurs_away_mid_picture_skips_previous():
+    # 2026-12-10: the right hand swept back across the chest twice; it blurred out of view
+    # for 0.15 s each time and came back 2 hand sizes over. Each time it then swung back
+    # out to the right, which isn't a next.
+    assert [e for _, e in _replay_timed("back_flick_blurred_clip")] == [PREV, PREV]

@@ -888,3 +888,21 @@ def test_flick_onto_the_face_still_skips():
     for i, lm in enumerate([base] * 5 + right):
         events += rec.update(lm, i / FPS, "Right", on_face=2 if i >= 8 else 0)  # lands covering the face
     assert events == [EventType.NEXT_TRACK]
+
+
+def _vanish_back(land_dx):
+    """Right hand moving fast left (inward), blurring away, back 0.17 s later land_dx over
+    (2026-12-10 clip): judged from where the move started to where the hand lands."""
+    base = make_hand({"i", "m", "r", "p"}, ox=1.3)
+    # speeding up, only 0.6 hand sizes seen before it blurs away (like the real clip)
+    frames = [base] * 10 + [shift(base, -d, 0) for d in (0.005, 0.015, 0.035, 0.07, 0.12)] + [None] * 4
+    frames += [shift(base, -0.12 + land_dx, 0)] * 5
+    rec, events = GestureRecognizer(), []
+    for i, lm in enumerate(frames):
+        events += rec.update(lm, i / FPS, "Right")
+    return events
+
+
+def test_back_flick_that_blurs_away_counts_when_the_hand_lands_further_over():
+    assert _vanish_back(-0.4) == [EventType.PREV_TRACK]
+    assert _vanish_back(0.0) == []  # just blurred in place

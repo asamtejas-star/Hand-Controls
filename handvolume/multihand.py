@@ -37,6 +37,7 @@ class HandSlot:
     pos: Tuple[float, float]         # middle knuckle, gesture units
     last_seen: float
     hand: object = None              # HandObservation this frame, or None
+    handed: Optional[str] = None     # "Left" / "Right" as last seen
     on_face: bool = False
     activity: Optional[str] = None   # what it's busy with right now
     since: float = 0.0               # ...since when
@@ -52,6 +53,7 @@ class HandSlot:
 
 class MultiHand:
     def __init__(self, cfg: Optional[GestureConfig] = None, match_dist: float = 0.5,
+                 match_gap_dist: float = 1.0,
                  forget_s: float = 1.0, busy_after_event_s: float = 0.8,
                  volume_changing_s: float = 0.25,
                  make_recognizer: Optional[Callable[[], GestureRecognizer]] = None) -> None:
@@ -60,6 +62,11 @@ class MultiHand:
         busy_after_event_s: a hand that just did something counts as busy with it this long."""
         self.cfg = cfg
         self.match_dist = match_dist
+        # A hand blurred out of view by a fast flick comes back further away than a hand
+        # moves between two frames (2026-12-10 clip: 0.52 after 0.17 s). Missing since the
+        # last frame and the same hand (left / right): still the same one up to this far.
+        self.match_gap_dist = match_gap_dist
+        self._prev_now = -1e9
         self.forget_s = forget_s
         self.busy_after_event_s = busy_after_event_s
         self.volume_changing_s = volume_changing_s
@@ -74,7 +81,8 @@ class MultiHand:
         for hi, h in enumerate(hands):
             for si, s in enumerate(self.slots):
                 d = ((h.points[9][0] - s.pos[0]) ** 2 + (h.points[9][1] - s.pos[1]) ** 2) ** 0.5
-                if d <= self.match_dist:
+                gone = s.last_seen < self._prev_now and s.handed is not None and s.handed == h.handedness
+                if d <= (self.match_gap_dist if gone else self.match_dist):
                     pairs.append((d, hi, si))
         out, used_h, used_s = {}, set(), set()
         for d, hi, si in sorted(pairs):
@@ -100,6 +108,7 @@ class MultiHand:
                 self._order += 1
                 self.slots.append(s)
             s.hand, s.on_face, s.pos, s.last_seen = h, on_face[hi], h.points[9], now
+            s.handed = h.handedness
 
         raw: Dict[int, List[EventType]] = {}
         for s in self.slots:
@@ -108,6 +117,7 @@ class MultiHand:
             else:
                 raw[id(s)] = s.rec.update(None, now)  # dropout grace / forgetting
         self.slots = [s for s in self.slots if s.hand is not None or now - s.last_seen <= self.forget_s]
+        self._prev_now = now
 
         # what is each hand busy with now?
         for s in self.slots:

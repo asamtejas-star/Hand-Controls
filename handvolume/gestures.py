@@ -155,6 +155,7 @@ class GestureConfig:
     # 1.63-1.95, 2026-12-03 clips), but always 0.6-1.1 s after the skip.
     flick_inward_min_dist_scale: float = 2.1
     flick_swing_back_s: float = 1.3
+    flick_swing_back_both: bool = True  # ...also outward right after a back skip
     # (Older: only outward counts at all. Switched off 2026-12-03.)
     flick_outward_only: bool = False
     # Turning the hand at the wrist used to skip as well. Switched off 2026-12-03.
@@ -840,8 +841,10 @@ class GestureRecognizer:
         for start, direction in ((lo, 1), (hi, -1)):
             if not self._outward(direction):
                 continue
-            swing_back = (not self._outward(direction, strict=True) and self._last_skip_dir == -direction
-                          and t - self._last_swipe_t <= cfg.flick_swing_back_s)
+            # the hand swinging back after a skip, either way: after a back skip the hand
+            # returns outward to where it started (2026-12-10 clip: 1.42-1.49), which undid it
+            swing_back = (self._last_skip_dir == -direction and t - self._last_swipe_t <= cfg.flick_swing_back_s
+                          and (cfg.flick_swing_back_both or not self._outward(direction, strict=True)))
             need = cfg.flick_inward_min_dist_scale if swing_back else cfg.swipe_min_dist_scale
             dx = (c[0] - start[1][0]) * direction
             dy = c[1] - start[1][1]

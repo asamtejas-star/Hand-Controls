@@ -66,8 +66,10 @@ class Recorder:
                 return
             video.write(frame)
 
-    def add(self, now: float, frame, fps: float, face_box, hands, on_face, slot_of, events) -> None:
-        """frame: the clean camera picture (before the overlay is drawn on it)."""
+    def add(self, now: float, frame, fps: float, face_box, hands, on_face, slot_of, events,
+            work_ms: float = None) -> None:
+        """frame: the clean camera picture (before the overlay is drawn on it). work_ms: time
+        spent tracking this frame (a low fps with a small work_ms = the camera is slow)."""
         if not self.active:
             return
         if self._video is not None:
@@ -78,6 +80,8 @@ class Recorder:
         self.rows.append({
             "t": round(now - self.started, 4),
             "fps": round(fps, 1),
+            "work_ms": round(work_ms, 1) if work_ms is not None else None,
+            "light": int(frame[::16, ::16].mean()),  # dim rooms make webcams drop frames
             "face": list(face_box) if face_box else None,
             "events": [e.value for e in events],
             "hands": [{"lm": [[round(v, 5) for v in p] for p in x.points],

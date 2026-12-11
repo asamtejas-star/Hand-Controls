@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 import time
 
 import cv2
@@ -42,6 +43,63 @@ def open_camera(index: int, width: int, height: int):
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     cap.set(cv2.CAP_PROP_FPS, 30)  # ask for full speed; webcams drop to ~15 fps in dim light otherwise
     return cap
+
+
+class CameraReader:
+    """Reads the camera on its own thread, so getting the next picture (some webcams
+    only send full 1080p, ~5-16 ms of work a frame to unpack) overlaps with tracking the
+    last one instead of adding to it."""
+
+    def __init__(self, cap, width: int) -> None:
+        self.cap, self.width = cap, width
+        self._cond = threading.Condition()
+        self._frame, self._t, self._seq, self._ok = None, 0.0, 0, True
+        self._stop = False
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop:
+            ok, frame = self.cap.read()
+            t = time.monotonic()
+            if ok:
+                if frame.shape[1] > self.width:  # some cameras ignore the requested size
+                    scale = self.width / frame.shape[1]
+                    frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                frame = cv2.flip(frame, 1)  # mirror so movements match what you see
+            with self._cond:
+                self._ok, self._frame, self._t = ok, frame, t
+                self._seq += 1
+                self._cond.notify_all()
+            if not ok:
+                return
+
+    def read(self, last_seq: int, timeout: float = 3.0):
+        """The next picture after last_seq: (ok, frame, time taken, seq)."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._seq != last_seq or not self._ok, timeout)
+            if self._seq == last_seq:
+                return False, None, 0.0, last_seq
+            return self._ok, self._frame, self._t, self._seq
+
+    def stop(self) -> None:
+        self._stop = True
+        self._thread.join(timeout=2.0)
+
+
+def _raise_priority() -> None:
+    """Above normal priority (Windows): a game or recorder keeping the processor busy
+    otherwise starves the hand tracking and the frame rate drops."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = ctypes.c_void_p  # a handle: a plain int gets cut short on 64-bit
+        k32.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        k32.SetPriorityClass(k32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL_PRIORITY_CLASS
+    except Exception:
+        pass
 
 
 def _set_window_icon(title: str) -> None:
@@ -101,6 +159,9 @@ def main(argv=None) -> int:
         raise RuntimeError(f"Could not open camera {args.camera}. "
                            "Is another app using it, or is camera access blocked in Windows privacy settings?")
 
+    _raise_priority()
+    reader = CameraReader(cap, args.width)
+    seq = 0
     print(f"Hand Controls running (audio backend: {volume.name}). "
           + ("Ctrl+C to quit." if args.no_preview else "Press q in the window to quit."))
 
@@ -116,16 +177,12 @@ def main(argv=None) -> int:
     fps, last = 0.0, t0
     try:
         while True:
-            ok, frame = cap.read()
+            ok, frame, now, seq = reader.read(seq)
             if not ok:
                 print("Camera read failed")
                 break
-            if frame.shape[1] > args.width:  # some cameras ignore the requested size
-                scale = args.width / frame.shape[1]
-                frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            frame = cv2.flip(frame, 1)  # mirror so movements match what you see
             h, w = frame.shape[:2]
-            now = time.monotonic()
+            work_start = time.perf_counter()
 
             ts_ms = int((now - t0) * 1000)
             hands = tracker.process_all(frame, ts_ms)
@@ -133,6 +190,7 @@ def main(argv=None) -> int:
             # each hand has its own recognizer; the same gesture from both hands only counts once
             hand_on_face = [face.hand_on_face(x) for x in hands]
             events = multi.update(hands, hand_on_face, now)
+            work_ms = (time.perf_counter() - work_start) * 1000  # tracking + gestures, for clips
             main_slot = multi.primary()
             hand = main_slot.hand if main_slot else None
             state = main_slot.state if main_slot else GestureState()
@@ -155,7 +213,8 @@ def main(argv=None) -> int:
                     tray.refresh()
             if recorder.active:
                 recorder.add(now, frame, fps, face.box, hands, hand_on_face,
-                             {id(s.hand): s.order for s in multi.slots if s.hand is not None}, events)
+                             {id(s.hand): s.order for s in multi.slots if s.hand is not None}, events,
+                             work_ms=work_ms)
                 if recorder.elapsed(now) > MAX_SECONDS:
                     record_toggle = True  # stop next frame (long clips are hard to send anyway)
 
@@ -252,6 +311,7 @@ def main(argv=None) -> int:
     finally:
         if recorder.active:  # quitting mid-recording still saves the clip
             recorder.stop()
+        reader.stop()
         cap.release()
         tracker.close()
         face.close()

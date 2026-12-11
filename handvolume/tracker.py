@@ -186,7 +186,8 @@ def hand_touching_head(box: Tuple[int, int, int, int], face_w: float, pixels: Li
                 or (ratio < in_front_ratio + tips_extra_ratio and fingertips_on_head(box, pixels))
                 or (ratio < shoulder_ratio and on_shoulder(box, pixels, ratio))
                 or (ratio < in_front_ratio and resting_on_lower_face(box, pixels, side=0.25, top_min=0.7))
-                or (ratio < 1.0 and resting_on_lower_face(box, pixels)))
+                or (ratio < 1.0 and resting_on_lower_face(box, pixels))
+                or (ratio < shoulder_ratio and on_neck(box, pixels)))
     if not touching:
         return 0
     # firmly on the body: over the face or on the shoulder (a hand at the chin may be
@@ -218,6 +219,23 @@ def on_shoulder(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
     # widths out, fingers 0.6-0.9 down, wrist 1.36). No real pinch in the clips sits there.
     # Only with the thumb and index together: an open hand there is starting a flick.
     return v >= 0.55 and 1.4 <= abs(u) <= 2.4 and wv >= 1.25 and gap < 0.5
+
+
+def on_neck(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],
+            out_min: float = 0.3) -> bool:
+    """Thumb and index on the side of the neck: beside the face at jaw / neck height, the
+    wrist lower and further in, so the fingers point out to the side (2026-12-10 clip,
+    head tilted down: fingers 0.98-1.26 face widths out, 0.85-0.97 down, wrist 0.45-0.56
+    face widths further in). A pinch held up beside the face for the volume comes in
+    from outside: the wrist further out than the fingers in every real one (0.35-1.13)."""
+    x, y, w, h = box
+    cx = x + w / 2
+    tx, ty = (pixels[4][0] + pixels[8][0]) / 2, (pixels[4][1] + pixels[8][1]) / 2
+    u, v = (tx - cx) / w, (ty - y) / h
+    side = 1 if u > 0 else -1
+    out = (tx - pixels[0][0]) * side / w  # how far the fingers are out past the wrist
+    wv = (pixels[0][1] - y) / h
+    return 0.6 <= abs(u) <= 1.6 and 0.7 <= v <= 1.3 and wv >= 1.15 and out >= out_min
 
 
 def resting_on_lower_face(box: Tuple[int, int, int, int], pixels: List[Tuple[int, int]],

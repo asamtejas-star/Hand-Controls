@@ -437,3 +437,32 @@ def test_back_flick_that_blurs_away_mid_picture_skips_previous():
     # for 0.15 s each time and came back 2 hand sizes over. Each time it then swung back
     # out to the right, which isn't a next.
     assert [e for _, e in _replay_timed("back_flick_blurred_clip")] == [PREV, PREV]
+
+
+def _touching_frames(name):
+    from collections import deque
+    from handvolume.tracker import hand_touching_head
+    widths, on, n = deque(maxlen=90), 0, 0
+    for r in json.loads((DATA / f"{name}.json").read_text()):
+        if r["face"]:
+            widths.append(r["face"][2])
+        fw = sorted(widths)[len(widths) // 4] if widths else None
+        for h in r["hands"]:
+            n += 1
+            on += bool(r["face"]) and hand_touching_head(r["face"], fw, h["px"]) > 0
+    return on, n
+
+
+def test_pinching_the_side_of_the_neck_counts_as_touching():
+    # 2026-12-10: thumb and index on the side of the neck, head tilted down; it read as
+    # a live pinch (the wrist sat in under the chin, too high for the shoulder zone)
+    on, n = _touching_frames("neck_pinch_clip")
+    assert on == n
+    assert _replay_with_face_check("neck_pinch_clip") == []
+
+
+def test_pinch_held_low_out_to_the_side_isnt_the_neck():
+    from handvolume.tracker import on_neck
+    for r in json.loads((DATA / "low_side_pinch_clip.json").read_text()):
+        for h in r["hands"]:
+            assert not (r["face"] and on_neck(r["face"], h["px"]))
